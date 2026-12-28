@@ -144,8 +144,8 @@ public class MusteriRezervasyonlarimForm : XtraForm
             x.Id,
             TarihSaat = $"{x.Tarih:dd MMM yyyy} • {x.BaslangicSaati:hh\\:mm} – {x.BitisSaati:hh\\:mm}",
             Saha = x.Saha?.Ad,
-            Ekstra = x.Satislar?.SelectMany(s => s.Detaylar).Any() == true
-                ? string.Join(", ", x.Satislar.SelectMany(s => s.Detaylar).Select(d => $"{d.Adet}x {d.Urun?.Ad}"))
+            Ekstra = x.Satislar.Where(s => s.Aktif).SelectMany(s => s.Detaylar).Any()
+                ? string.Join(", ", x.Satislar.Where(s => s.Aktif).SelectMany(s => s.Detaylar).Select(d => $"{d.Adet}x {d.Urun?.Ad}"))
                 : "Henüz eklenmedi",
             Tutar = $"{x.Tutar:N0} ₺",
             Durum = DurumMetin(x.Durum)
@@ -172,8 +172,11 @@ public class MusteriRezervasyonlarimForm : XtraForm
                 MessageBoxButtons.YesNo) != DialogResult.Yes)
             return;
 
-        await _rezervasyonService.DurumGuncelleAsync(id, RezervasyonDurumu.Iptal);
-        await YukleAsync();
+        await UiHelpers.GuvenliCalistirAsync(async () =>
+        {
+            await _rezervasyonService.MusteriIptalEtAsync(id, Oturum.AktifMusteri!.Id);
+            await YukleAsync();
+        });
     }
 
     private static string DurumMetin(RezervasyonDurumu d) => d switch

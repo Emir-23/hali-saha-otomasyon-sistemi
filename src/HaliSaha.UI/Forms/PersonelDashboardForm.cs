@@ -64,7 +64,7 @@ public class PersonelDashboardForm : XtraForm
         };
         var sub = new Label
         {
-            Text = DateTime.Now.ToString("dd MMMM yyyy, dddd — Sıradaki maçlar ve hızlı kasa işlemleri",
+            Text = DateTime.Now.ToString("dd MMMM yyyy, dddd' — Sıradaki maçlar ve hızlı kasa işlemleri'",
                 new System.Globalization.CultureInfo("tr-TR")),
             Font = NightPitchTheme.FontBody(10f),
             ForeColor = NightPitchTheme.OnSurfaceMuted,
@@ -110,7 +110,7 @@ public class PersonelDashboardForm : XtraForm
         tableCard.Dock = DockStyle.Fill;
         var tTitle = new Label
         {
-            Text = "Sıradaki Maçlar & Giriş Kontrolü",
+            Text = "Sıradaki Maçlar ve Giriş Kontrolü",
             Font = NightPitchTheme.FontHeadline(12f),
             ForeColor = NightPitchTheme.OnCard,
             Dock = DockStyle.Top,
@@ -131,8 +131,7 @@ public class PersonelDashboardForm : XtraForm
         sahaCard.Appearance.BorderColor = NightPitchTheme.OutlineDark;
         sahaCard.Appearance.Options.UseBackColor = true;
         sahaCard.Appearance.Options.UseBorderColor = true;
-        sahaCard.LookAndFeel.UseDefaultLookAndFeel = false;
-        sahaCard.LookAndFeel.Style = DevExpress.LookAndFeel.LookAndFeelStyle.Flat;
+        sahaCard.LookAndFeel.UseDefaultLookAndFeel = true;
         sahaCard.Padding = new Padding(12);
         var sTitle = new Label
         {
@@ -237,16 +236,7 @@ public class PersonelDashboardForm : XtraForm
                 r.BaslangicSaati >= simdi.Subtract(TimeSpan.FromMinutes(30)) &&
                 r.BaslangicSaati <= ikiSaat).OrderBy(r => r.BaslangicSaati).ToList();
 
-            var odemeler = await _kasaService.ListeleAsync(bugun, bugun);
-            var odenen = odemeler.Where(o => o.RezervasyonId != null)
-                .GroupBy(o => o.RezervasyonId!.Value)
-                .ToDictionary(g => g.Key, g => g.Sum(x => x.Tutar));
-
-            var bekleme = siradaki.Count(r =>
-            {
-                var kalan = r.Tutar - (odenen.TryGetValue(r.Id, out var o) ? o : 0);
-                return kalan > 0;
-            });
+            var bekleme = siradaki.Count(r => r.KalanTutar > 0);
 
             _kpiMac.Text = $"{siradaki.Count} Maç";
             _kpiMacAlt.Text = $"{bekleme} Ödeme Bekliyor";
@@ -269,8 +259,7 @@ public class PersonelDashboardForm : XtraForm
 
             DxGrid.Bind(_grid, siradaki.Select(r =>
             {
-                var odenenTutar = odenen.TryGetValue(r.Id, out var o) ? o : 0m;
-                var kalan = Math.Max(0, r.Tutar - odenenTutar);
+                var kalan = r.KalanTutar;
                 var durum = kalan <= 0 ? "Ödendi" : r.Durum.ToString();
                 return new
                 {
@@ -284,7 +273,6 @@ public class PersonelDashboardForm : XtraForm
             }).ToList());
 
             var sahalar = await _sahaService.ListeleAsync();
-            var doluluk = await _analizService.TumSahalarGunlukAsync(bugun);
             _sahaDurumHost.Controls.Clear();
             var y = 0;
             foreach (var s in sahalar)
@@ -361,8 +349,6 @@ public class PersonelDashboardForm : XtraForm
                 _sahaDurumHost.Controls.Add(box);
                 y += 72;
             }
-
-            _ = doluluk; // dönem özeti gerekirse
         });
     }
 }

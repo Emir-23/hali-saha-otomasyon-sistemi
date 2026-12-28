@@ -1,3 +1,4 @@
+using DevExpress.XtraBars.Navigation;
 using DevExpress.XtraEditors;
 using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
@@ -5,26 +6,25 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace HaliSaha.UI.Forms;
 
-/// <summary>Müşteri portalı kabuğu — yatay navigasyon (C2–C6).</summary>
+/// <summary>Müşteri portalı kabuğu — Accordion menü (C2–C6).</summary>
 public class MusteriShellForm : XtraForm
 {
     private readonly IServiceProvider _services;
     private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = NightPitchTheme.Surface };
-    private readonly Label _lblUser = new();
-    private readonly Label _lblFooterLeft = new();
-    private readonly Label _lblFooterRight = new();
-    private readonly Dictionary<string, SimpleButton> _nav = new();
-    private SimpleButton? _aktifNav;
+    private readonly AccordionControl _nav = new();
+    private readonly LabelControl _baslik = new();
+    private readonly Dictionary<string, AccordionControlElement> _ogeler = new();
 
     public MusteriShellForm(IServiceProvider services)
     {
         _services = services;
         Text = "HaliSaha — Oyuncu Portalı";
         WindowState = FormWindowState.Maximized;
+        MinimumSize = new Size(1100, 720);
         NightPitchTheme.ApplyDarkForm(this);
 
         Controls.Add(_content);
-        Controls.Add(BuildNav());
+        Controls.Add(BuildSidebar());
         Controls.Add(BuildHeader());
         Controls.Add(BuildFooter());
 
@@ -36,95 +36,120 @@ public class MusteriShellForm : XtraForm
         switch (key.ToLowerInvariant())
         {
             case "ana":
-                Ac<MusteriAnaSayfaForm>("Ana Sayfa");
-                SetAktif("ana");
+                Ac<MusteriAnaSayfaForm>("Ana Sayfa", "ana");
                 break;
             case "rezerve":
-                Ac<MusteriRezerveForm>("Saha Rezerve Et");
-                SetAktif("rezerve");
+                Ac<MusteriRezerveForm>("Saha Rezerve Et", "rezerve");
                 break;
             case "rezervasyonlarim":
-                Ac<MusteriRezervasyonlarimForm>("Rezervasyonlarım");
-                SetAktif("rezervasyonlarim");
+                Ac<MusteriRezervasyonlarimForm>("Rezervasyonlarım", "rezervasyonlarim");
                 break;
             case "siparis":
-                Ac<MusteriSiparisForm>("Ekstra Sipariş");
-                SetAktif("siparis");
+                Ac<MusteriSiparisForm>("Ekstra Sipariş", "siparis");
                 break;
             case "profil":
-                Ac<MusteriProfilForm>("Profilim");
-                SetAktif("profil");
+                Ac<MusteriProfilForm>("Profilim", "profil");
                 break;
         }
     }
 
-    private void Ac<T>(string baslik) where T : Form
+    private void Ac<T>(string baslik, string navKey) where T : Form
     {
         Text = $"HaliSaha — {baslik}";
+        _baslik.Text = baslik;
+        if (_ogeler.TryGetValue(navKey, out var item))
+            _nav.SelectedElement = item;
         var form = _services.GetRequiredService<T>();
         FormHost.ShowIn(_content, form);
-        GuncelleFooter();
-    }
-
-    private void SetAktif(string key)
-    {
-        foreach (var (k, btn) in _nav)
-        {
-            if (k == key) NightPitchTheme.StylePrimaryButton(btn);
-            else NightPitchTheme.StyleGhostButton(btn);
-        }
-        _aktifNav = _nav.GetValueOrDefault(key);
     }
 
     private Control BuildHeader()
     {
-        var header = new Panel
+        var header = new PanelControl
         {
             Dock = DockStyle.Top,
             Height = 64,
+            BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder,
+            Padding = new Padding(16, 10, 16, 10)
+        };
+        header.Appearance.BackColor = NightPitchTheme.SurfacePanel;
+        header.Appearance.Options.UseBackColor = true;
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
             BackColor = NightPitchTheme.SurfacePanel
         };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
 
-        var logo = new Panel
+        var left = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            WrapContents = false,
+            BackColor = NightPitchTheme.SurfacePanel
+        };
+        left.Controls.Add(new Panel
         {
             Size = new Size(36, 36),
             BackColor = NightPitchTheme.Primary,
-            Location = new Point(20, 14)
+            Margin = new Padding(0, 4, 12, 0)
+        });
+        var titles = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            BackColor = NightPitchTheme.SurfacePanel
         };
-        var brand = new Label
+        titles.Controls.Add(new Label
         {
             Text = "HaliSaha",
             Font = NightPitchTheme.FontHeadline(16f),
             ForeColor = NightPitchTheme.OnSurface,
             AutoSize = true,
-            Location = new Point(66, 8)
-        };
-        var ayar = SistemAyarlariStore.Yukle();
-        var sube = new Label
-        {
-            Text = $"{ayar.TesisAdi} • 3 Aktif Saha",
-            Font = NightPitchTheme.FontBody(9f),
-            ForeColor = NightPitchTheme.OnSurfaceMuted,
-            AutoSize = true,
-            Location = new Point(66, 34)
-        };
+            BackColor = NightPitchTheme.SurfacePanel
+        });
+        _baslik.Text = "Oyuncu Portalı";
+        _baslik.Appearance.Font = NightPitchTheme.FontBody(9f);
+        _baslik.Appearance.ForeColor = NightPitchTheme.OnSurfaceMuted;
+        _baslik.Appearance.Options.UseFont = true;
+        _baslik.Appearance.Options.UseForeColor = true;
+        titles.Controls.Add(_baslik);
+        left.Controls.Add(titles);
 
-        _lblUser.Text = Oturum.AktifMusteri?.AdSoyad ?? "Müşteri";
-        _lblUser.Font = NightPitchTheme.FontLabel(10f);
-        _lblUser.ForeColor = NightPitchTheme.OnSurface;
-        _lblUser.AutoSize = true;
-
-        var badge = new Label
+        var mid = new FlowLayoutPanel
         {
-            Text = "Müşteri",
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            Padding = new Padding(0, 8, 8, 0),
+            BackColor = NightPitchTheme.SurfacePanel
+        };
+        mid.Controls.Add(new Label
+        {
+            Text = "  Müşteri  ",
             Font = NightPitchTheme.FontLabel(8.5f),
-            ForeColor = Color.FromArgb(0x00, 0x39, 0x1A),
             BackColor = NightPitchTheme.PrimaryContainer,
+            ForeColor = Color.FromArgb(0x00, 0x39, 0x1A),
             AutoSize = true,
-            Padding = new Padding(8, 4, 8, 4)
-        };
+            Padding = new Padding(8, 4, 8, 4),
+            Margin = new Padding(8, 4, 0, 0)
+        });
+        mid.Controls.Add(new Label
+        {
+            Text = Oturum.AktifMusteri?.AdSoyad ?? "Müşteri",
+            Font = NightPitchTheme.FontLabel(10f),
+            ForeColor = NightPitchTheme.OnSurface,
+            AutoSize = true,
+            Margin = new Padding(0, 6, 0, 0),
+            BackColor = NightPitchTheme.SurfacePanel
+        });
 
-        var btnCikis = new SimpleButton { Text = "Çıkış", Size = new Size(90, 40) };
+        var btnCikis = new SimpleButton { Text = "Çıkış", Dock = DockStyle.Fill };
         NightPitchTheme.StyleGhostButton(btnCikis);
         btnCikis.Click += (_, _) =>
         {
@@ -132,92 +157,52 @@ public class MusteriShellForm : XtraForm
             Close();
         };
 
-        header.Controls.AddRange([logo, brand, sube, _lblUser, badge, btnCikis]);
-        header.Resize += (_, _) =>
-        {
-            btnCikis.Location = new Point(header.Width - btnCikis.Width - 20, 12);
-            badge.Location = new Point(btnCikis.Left - badge.Width - 12, 20);
-            _lblUser.Location = new Point(badge.Left - _lblUser.Width - 10, 20);
-        };
-
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.Controls.Add(left, 0, 0);
+        layout.Controls.Add(mid, 1, 0);
+        layout.Controls.Add(btnCikis, 2, 0);
+        header.Controls.Add(layout);
         return header;
     }
 
-    private Control BuildNav()
+    private Control BuildSidebar()
     {
-        var nav = new Panel
+        _nav.Dock = DockStyle.Left;
+        _nav.Width = 248;
+        _nav.ShowFilterControl = ShowFilterControl.Never;
+        _nav.AllowItemSelection = true;
+        _nav.OptionsMinimizing.AllowMinimizing = true;
+        _nav.OptionsMinimizing.NormalWidth = 248;
+        _nav.ElementClick += (_, e) =>
         {
-            Dock = DockStyle.Top,
-            Height = 56,
-            BackColor = NightPitchTheme.SurfacePanel,
-            Padding = new Padding(16, 6, 16, 6)
+            if (e.Element.Style != ElementStyle.Item) return;
+            if (e.Element.Tag is string key)
+                Navigate(key);
         };
 
-        var flow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            WrapContents = false,
-            BackColor = NightPitchTheme.SurfacePanel
-        };
-
-        flow.Controls.Add(MakeNav("ana", "Ana Sayfa"));
-        flow.Controls.Add(MakeNav("rezerve", "Saha Rezerve Et"));
-        flow.Controls.Add(MakeNav("rezervasyonlarim", "Rezervasyonlarım"));
-        flow.Controls.Add(MakeNav("siparis", "Ekstra Sipariş"));
-        flow.Controls.Add(MakeNav("profil", "Profilim"));
-
-        nav.Controls.Add(flow);
-        return nav;
+        var grup = new AccordionControlElement { Text = "Oyuncu", Style = ElementStyle.Group, Expanded = true };
+        Ekle(grup, "ana", "Ana Sayfa");
+        Ekle(grup, "rezerve", "Saha Rezerve Et");
+        Ekle(grup, "rezervasyonlarim", "Rezervasyonlarım");
+        Ekle(grup, "siparis", "Ekstra Sipariş");
+        Ekle(grup, "profil", "Profilim");
+        _nav.Elements.Add(grup);
+        return _nav;
     }
 
-    private SimpleButton MakeNav(string key, string text)
+    private void Ekle(AccordionControlElement grup, string key, string text)
     {
-        var btn = new SimpleButton
-        {
-            Text = text,
-            Size = new Size(Math.Max(130, text.Length * 9 + 40), 44),
-            Margin = new Padding(4, 0, 4, 0)
-        };
-        NightPitchTheme.StyleGhostButton(btn);
-        btn.Click += (_, _) => Navigate(key);
-        _nav[key] = btn;
-        return btn;
+        var item = new AccordionControlElement { Text = text, Style = ElementStyle.Item, Tag = key };
+        grup.Elements.Add(item);
+        _ogeler[key] = item;
     }
 
     private Control BuildFooter()
     {
-        var footer = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 40,
-            BackColor = NightPitchTheme.SurfacePanel
-        };
-        _lblFooterLeft.Font = NightPitchTheme.FontBody(8.5f);
-        _lblFooterLeft.ForeColor = NightPitchTheme.OnSurfaceMuted;
-        _lblFooterLeft.AutoSize = true;
-        _lblFooterLeft.Location = new Point(20, 12);
-
-        _lblFooterRight.Font = NightPitchTheme.FontBody(8.5f);
-        _lblFooterRight.ForeColor = NightPitchTheme.OnSurfaceMuted;
-        _lblFooterRight.AutoSize = true;
-        _lblFooterRight.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-
-        footer.Controls.Add(_lblFooterLeft);
-        footer.Controls.Add(_lblFooterRight);
-        footer.Resize += (_, _) =>
-            _lblFooterRight.Location = new Point(footer.Width - _lblFooterRight.Width - 20, 12);
-
-        GuncelleFooter();
-        return footer;
-    }
-
-    private void GuncelleFooter()
-    {
         var m = Oturum.AktifMusteri;
         var ayar = SistemAyarlariStore.Yukle();
-        _lblFooterLeft.Text =
-            $"Kullanıcı: {m?.AdSoyad} (Müşteri) • Takım: {m?.TakimAdi ?? "—"} • Şube: {ayar.TesisAdi} — İstanbul";
-        _lblFooterRight.Text =
-            $"{DateTime.Now:dd MMM yyyy • HH:mm} • Online Rezervasyon Aktif";
+        return UiChrome.BottomBar(
+            $"Kullanıcı: {m?.AdSoyad} (Müşteri) • Takım: {m?.TakimAdi ?? "—"} • Şube: {ayar.TesisAdi} — İstanbul",
+            $"{DateTime.Now:dd MMM yyyy • HH:mm} • Online Rezervasyon Aktif");
     }
 }

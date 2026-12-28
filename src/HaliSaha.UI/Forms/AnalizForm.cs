@@ -21,7 +21,7 @@ public class AnalizForm : XtraForm
     private readonly GridControl _grid;
     private readonly GridView _view;
 
-    public AnalizForm(IAnalizService analizService)
+    public AnalizForm(IAnalizService analizService, IGeminiAiService gemini)
     {
         _analizService = analizService;
         Text = "AI Analiz (Gemini)";
@@ -42,8 +42,8 @@ public class AnalizForm : XtraForm
         _txtSoru.Text = "Boş saatlere kampanya öner ve düşük doluluklu sahaları analiz et";
         NightPitchTheme.StyleAccentButton(_btnAnaliz);
 
-        _lblDurum.Text = "Gemini API Bağlı";
-        _lblDurum.Appearance.BackColor = NightPitchTheme.SuccessContainer;
+        _lblDurum.Text = gemini.YapilandirilmisMi ? "Gemini Anahtarı Tanımlı" : "Anahtar Yok: Yerel Analiz";
+        _lblDurum.Appearance.BackColor = gemini.YapilandirilmisMi ? NightPitchTheme.SuccessContainer : NightPitchTheme.WarningContainer;
         _lblDurum.Appearance.ForeColor = Color.FromArgb(0x00, 0x39, 0x14);
         _lblDurum.Appearance.Font = NightPitchTheme.FontLabel(8.5f);
         _lblDurum.Appearance.Options.UseBackColor = true;
@@ -90,8 +90,7 @@ public class AnalizForm : XtraForm
         queryCard.Appearance.BorderColor = NightPitchTheme.OutlineDark;
         queryCard.Appearance.Options.UseBackColor = true;
         queryCard.Appearance.Options.UseBorderColor = true;
-        queryCard.LookAndFeel.UseDefaultLookAndFeel = false;
-        queryCard.LookAndFeel.Style = DevExpress.LookAndFeel.LookAndFeelStyle.Flat;
+        queryCard.LookAndFeel.UseDefaultLookAndFeel = true;
         queryCard.Padding = new Padding(16);
 
         var donemLbl = new Label
@@ -222,7 +221,7 @@ public class AnalizForm : XtraForm
             tableCard.Height = Math.Max(160, root.ClientSize.Height - 500);
             _txtSoru.Width = Math.Max(300, queryCard.Width - 440);
             _btnAnaliz.Left = queryCard.Width - 180;
-            _lblDurum.Left = Math.Max(500, root.ClientSize.Width - 180);
+            _lblDurum.Left = Math.Max(500, root.ClientSize.Width - 215);
         };
     }
 

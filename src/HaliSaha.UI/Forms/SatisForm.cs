@@ -54,11 +54,7 @@ public class SatisForm : XtraForm
         _cmbMusteri.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
         NightPitchTheme.StyleAccentButton(_btnTamamla);
         _btnTamamla.MinimumSize = new Size(120, 56);
-        _btnTemizle.Appearance.BackColor = NightPitchTheme.DangerContainer;
-        _btnTemizle.Appearance.ForeColor = Color.FromArgb(0x68, 0x00, 0x1A);
-        _btnTemizle.Appearance.Options.UseBackColor = true;
-        _btnTemizle.Appearance.Options.UseForeColor = true;
-        _btnTemizle.ButtonStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder;
+        NightPitchTheme.StyleDangerButton(_btnTemizle);
 
         BuildUi();
         OdemeSec(OdemeTipi.Nakit);
@@ -162,8 +158,7 @@ public class SatisForm : XtraForm
         odeme.Appearance.BorderColor = NightPitchTheme.OutlineDark;
         odeme.Appearance.Options.UseBackColor = true;
         odeme.Appearance.Options.UseBorderColor = true;
-        odeme.LookAndFeel.UseDefaultLookAndFeel = false;
-        odeme.LookAndFeel.Style = DevExpress.LookAndFeel.LookAndFeelStyle.Flat;
+        odeme.LookAndFeel.UseDefaultLookAndFeel = true;
         odeme.Padding = new Padding(16);
 
         var odemeTop = new Panel { Dock = DockStyle.Fill };

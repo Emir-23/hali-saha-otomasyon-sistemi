@@ -1,5 +1,6 @@
 using DevExpress.XtraGrid;
 using DevExpress.XtraGrid.Views.Grid;
+using HaliSaha.UI.Theme;
 
 namespace HaliSaha.UI.Helpers;
 
@@ -11,15 +12,7 @@ public static class DxGrid
         var view = new GridView(grid);
         grid.MainView = view;
         grid.ViewCollection.Add(view);
-
-        view.OptionsBehavior.Editable = false;
-        view.OptionsBehavior.ReadOnly = true;
-        view.OptionsView.ShowGroupPanel = false;
-        view.OptionsView.ShowIndicator = true;
-        view.OptionsSelection.EnableAppearanceFocusedCell = false;
-        view.FocusRectStyle = DrawFocusRectStyle.RowFocus;
-        view.OptionsView.EnableAppearanceEvenRow = true;
-
+        NightPitchTheme.StyleCardGrid(grid, view);
         return (grid, view);
     }
 

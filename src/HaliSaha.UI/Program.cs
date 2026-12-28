@@ -2,6 +2,7 @@ using HaliSaha.Business;
 using HaliSaha.Data.Context;
 using HaliSaha.Data.Seed;
 using HaliSaha.UI.Forms;
+using HaliSaha.UI.Theme;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,7 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        NightPitchTheme.ConfigureApplication();
         ApplicationConfiguration.Initialize();
 
         var configuration = new ConfigurationBuilder()
@@ -25,8 +27,18 @@ internal static class Program
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
 
-        var conn = configuration.GetConnectionString("Default")
-                   ?? "Server=127.0.0.1;Port=3306;Database=halisaha;User=root;Password=;";
+        var conn = configuration.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(conn))
+        {
+            MessageBox.Show(
+                "Veritabanı bağlantı bilgisi tanımlı değil.\n\n" +
+                "appsettings.example.json dosyasını appsettings.Development.json adıyla kopyalayıp " +
+                "bağlantı bilgisini doldurun. Ayrıntı: README.md",
+                "Yapılandırma Eksik",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
 
         // XAMPP genelde MariaDB/MySQL 8.x; AutoDetect için sunucunun ayakta olması gerekir.
         var serverVersion = new MySqlServerVersion(new Version(8, 0, 36));
@@ -49,7 +61,6 @@ internal static class Program
         services.AddTransient<AyarlarForm>();
         services.AddTransient<PersonelDashboardForm>();
         services.AddTransient<HizliRezervasyonForm>();
-        services.AddTransient<MusteriLoginForm>();
         services.AddTransient<MusteriShellForm>();
         services.AddTransient<MusteriAnaSayfaForm>();
         services.AddTransient<MusteriRezerveForm>();
@@ -78,8 +89,10 @@ internal static class Program
             return;
         }
 
-        using (var scope = provider.CreateScope())
+        // Çıkış yapılınca giriş ekranına dönülür; pencere kapatılırsa uygulama biter.
+        while (true)
         {
+            using var scope = provider.CreateScope();
             var login = scope.ServiceProvider.GetRequiredService<LoginForm>();
             if (login.ShowDialog() != DialogResult.OK)
                 return;
@@ -94,6 +107,9 @@ internal static class Program
                 var main = scope.ServiceProvider.GetRequiredService<MainForm>();
                 Application.Run(main);
             }
+
+            if (HaliSaha.UI.Helpers.Oturum.GirisYapildi)
+                return;
         }
     }
 }

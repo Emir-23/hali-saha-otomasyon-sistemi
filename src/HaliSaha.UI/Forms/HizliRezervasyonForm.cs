@@ -1,6 +1,7 @@
 using DevExpress.XtraEditors;
 using HaliSaha.Business.Interfaces;
 using HaliSaha.Business.Models;
+using HaliSaha.Business.Services;
 using HaliSaha.Data.Entities;
 using HaliSaha.Data.Enums;
 using HaliSaha.UI.Helpers;
@@ -31,6 +32,7 @@ public class HizliRezervasyonForm : XtraForm
     private TimeSpan _seciliBas;
     private TimeSpan _seciliBit;
     private decimal _seciliFiyat;
+    private SimpleButton? _seciliButon;
 
     public HizliRezervasyonForm(
         IRezervasyonService rezervasyonService,
@@ -106,6 +108,9 @@ public class HizliRezervasyonForm : XtraForm
             b.Click += async (_, _) =>
             {
                 _seciliTarih = (DateTime)b.Tag!;
+                _seciliSaha = null;
+                _lblSecili.Text = "Seçili Seans\n—";
+                _btnOnayla.Text = "Rezervasyonu Onayla";
                 foreach (var t in _tarihButonlari) StyleTarih(t, (DateTime)t.Tag! == _seciliTarih);
                 await CizelgeYukleAsync();
             };
@@ -222,6 +227,7 @@ public class HizliRezervasyonForm : XtraForm
             var ozetler = await _analizService.TumSahalarGunlukAsync(_seciliTarih);
             var rezervasyonlar = await _rezervasyonService.ListeleAsync(_seciliTarih);
             _cizelgeHost.Controls.Clear();
+            _seciliButon = null;
 
             if (_sahalar.Count == 0) return;
 
@@ -312,6 +318,13 @@ public class HizliRezervasyonForm : XtraForm
                             btn.Appearance.ForeColor = Color.FromArgb(0x68, 0x00, 0x1A);
                         }
                     }
+                    else if (slot is null || _seciliTarih.Date + bit <= DateTime.Now)
+                    {
+                        btn.Text = slot is null ? "Kapalı" : "Geçti";
+                        btn.Appearance.BackColor = NightPitchTheme.SurfaceCardSubtle;
+                        btn.Appearance.ForeColor = NightPitchTheme.OnCardMuted;
+                        btn.Enabled = false;
+                    }
                     else
                     {
                         var fiyat = saha.SaatlikUcret;
@@ -340,6 +353,14 @@ public class HizliRezervasyonForm : XtraForm
 
     private void SlotSec(Saha saha, TimeSpan bas, TimeSpan bit, decimal fiyat, SimpleButton btn)
     {
+        // Önceki seçim eski görünümüne döner.
+        if (_seciliButon is not null && _seciliButon != btn)
+        {
+            _seciliButon.Appearance.BackColor = NightPitchTheme.SuccessContainer;
+            _seciliButon.Appearance.ForeColor = Color.FromArgb(0x00, 0x39, 0x14);
+            _seciliButon.Text = $"Boş Slot\n{_seciliFiyat:N0} ₺";
+        }
+        _seciliButon = btn;
         _seciliSaha = saha;
         _seciliBas = bas;
         _seciliBit = bit;
@@ -354,11 +375,12 @@ public class HizliRezervasyonForm : XtraForm
     private async Task TelefonAraAsync()
     {
         var tel = _txtTel.Text.Trim();
-        if (tel.Length < 7) return;
-        var liste = await _musteriService.ListeleAsync(tel);
-        var m = liste.FirstOrDefault();
-        if (m is not null && string.IsNullOrWhiteSpace(_txtAd.Text))
-            _txtAd.Text = m.AdSoyad;
+        if (MusteriService.NormalizeTelefon(tel).Length != 10) return;
+        await UiHelpers.GuvenliCalistirAsync(async () =>
+        {
+            var m = await _musteriService.TelefonlaGetirAsync(tel);
+            if (m is not null) _txtAd.Text = m.AdSoyad;
+        });
     }
 
     private async Task OnaylaAsync()
@@ -370,8 +392,7 @@ public class HizliRezervasyonForm : XtraForm
             if (string.IsNullOrWhiteSpace(_txtAd.Text) || string.IsNullOrWhiteSpace(_txtTel.Text))
                 throw new InvalidOperationException("Müşteri adı ve telefon zorunlu.");
 
-            var musteriler = await _musteriService.ListeleAsync(_txtTel.Text.Trim());
-            var musteri = musteriler.FirstOrDefault(m => m.Telefon.Contains(_txtTel.Text.Trim().Replace(" ", "")));
+            var musteri = await _musteriService.TelefonlaGetirAsync(_txtTel.Text);
             if (musteri is null)
             {
                 musteri = await _musteriService.EkleAsync(new Musteri
@@ -404,6 +425,10 @@ public class HizliRezervasyonForm : XtraForm
 
             XtraMessageBox.Show($"Rezervasyon onaylandı. Tutar: {rez.Tutar:N0} ₺", "Rezervasyon");
             _seciliSaha = null;
+            _lblSecili.Text = "Seçili Seans\n—";
+            _btnOnayla.Text = "Rezervasyonu Onayla";
+            _txtTel.Text = "";
+            _txtAd.Text = "";
             await CizelgeYukleAsync();
         });
     }

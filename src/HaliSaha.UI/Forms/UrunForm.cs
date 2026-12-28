@@ -30,7 +30,7 @@ public class UrunForm : XtraForm
     public UrunForm(IUrunService service)
     {
         _service = service;
-        Text = "Ürün & Stok";
+        Text = "Ürün ve Stok";
         FormBorderStyle = FormBorderStyle.None;
         NightPitchTheme.ApplyDarkForm(this);
 
@@ -64,7 +64,7 @@ public class UrunForm : XtraForm
 
         var title = new Label
         {
-            Text = "Ürün & Stok Yönetimi",
+            Text = "Ürün ve Stok Yönetimi",
             Font = NightPitchTheme.FontHeadline(16f),
             ForeColor = NightPitchTheme.OnSurface,
             AutoSize = true,
@@ -148,6 +148,7 @@ public class UrunForm : XtraForm
         var fiyatStok = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         fiyatStok.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
         fiyatStok.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+        fiyatStok.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         fiyatStok.Controls.Add(Field("Fiyat (₺)", _numFiyat), 0, 0);
         fiyatStok.Controls.Add(Field("Mevcut Stok", _numStok), 1, 0);
         fields.Controls.Add(fiyatStok, 0, 2);
@@ -308,7 +309,7 @@ public class UrunForm : XtraForm
 
             FormuTemizle();
             await YukleAsync();
-            XtraMessageBox.Show("Ürün kaydedildi.", "Ürün & Stok");
+            XtraMessageBox.Show("Ürün kaydedildi.", "Ürün ve Stok");
         });
     }
 }

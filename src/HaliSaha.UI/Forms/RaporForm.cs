@@ -60,7 +60,7 @@ public class RaporForm : XtraForm
 
         var title = new Label
         {
-            Text = "Gelir & Doluluk Raporları",
+            Text = "Gelir ve Doluluk Raporları",
             Font = NightPitchTheme.FontHeadline(16f),
             ForeColor = NightPitchTheme.OnSurface,
             AutoSize = true,
@@ -217,7 +217,7 @@ public class RaporForm : XtraForm
         return _cmbDonem.SelectedIndex switch
         {
             0 => (bugun, bugun),
-            1 => (bugun.AddDays(-(int)bugun.DayOfWeek + (int)DayOfWeek.Monday), bugun),
+            1 => (bugun.AddDays(-(((int)bugun.DayOfWeek + 6) % 7)), bugun),
             _ => (new DateTime(bugun.Year, bugun.Month, 1), bugun)
         };
     }
@@ -236,7 +236,7 @@ public class RaporForm : XtraForm
                 : 0;
 
             _kpiRez.Text = $"{ozet.RezervasyonGeliri:N0} ₺";
-            _kpiRezAlt.Text = $"{ozet.ToplamRezervasyon - ozet.IptalSayisi} tamamlanan maç";
+            _kpiRezAlt.Text = $"{ozet.ToplamRezervasyon} rezervasyon • {ozet.IptalSayisi} iptal";
             _kpiRezAlt.Appearance.BackColor = NightPitchTheme.SuccessContainer;
             _kpiRezAlt.Appearance.ForeColor = Color.FromArgb(0x00, 0x39, 0x14);
             _kpiRezAlt.Appearance.Options.UseBackColor = true;

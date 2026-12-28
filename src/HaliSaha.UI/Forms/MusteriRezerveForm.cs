@@ -1,4 +1,5 @@
 using DevExpress.XtraEditors;
+using HaliSaha.Business.Exceptions;
 using HaliSaha.Business.Interfaces;
 using HaliSaha.Data.Entities;
 using HaliSaha.Data.Enums;
@@ -14,9 +15,10 @@ public class MusteriRezerveForm : XtraForm
     private readonly IRezervasyonService _rezervasyonService;
     private readonly IUrunService _urunService;
     private readonly ISatisService _satisService;
+    private readonly IAnalizService _analizService;
 
     private readonly FlowLayoutPanel _sahaSecim = new() { WrapContents = true, Height = 80, Dock = DockStyle.Top };
-    private readonly FlowLayoutPanel _tarihSecim = new() { WrapContents = false, Height = 56, Dock = DockStyle.Top, AutoScroll = true };
+    private readonly FlowLayoutPanel _tarihSecim = new() { WrapContents = false, Height = 60, Dock = DockStyle.Top };
     private readonly FlowLayoutPanel _saatSecim = new() { WrapContents = true, Dock = DockStyle.Fill, AutoScroll = true };
     private readonly Label _ozetSaha = new() { AutoSize = true };
     private readonly Label _ozetTarih = new() { AutoSize = true };
@@ -37,18 +39,20 @@ public class MusteriRezerveForm : XtraForm
         ISahaService sahaService,
         IRezervasyonService rezervasyonService,
         IUrunService urunService,
-        ISatisService satisService)
+        ISatisService satisService,
+        IAnalizService analizService)
     {
         _sahaService = sahaService;
         _rezervasyonService = rezervasyonService;
         _urunService = urunService;
         _satisService = satisService;
+        _analizService = analizService;
 
         Text = "Saha Rezerve Et";
         FormBorderStyle = FormBorderStyle.None;
         NightPitchTheme.ApplyDarkForm(this);
         BuildUi();
-        Load += async (_, _) => await YukleAsync();
+        Load += async (_, _) => await UiHelpers.GuvenliCalistirAsync(YukleAsync);
     }
 
     private void BuildUi()
@@ -75,11 +79,11 @@ public class MusteriRezerveForm : XtraForm
         left.Controls.Add(_sahaSecim);
         left.Controls.Add(new Label
         {
-            Text = "Saha & Saat Seçimi\n1. Saha seçin • 2. Tarih ve boş saat dilimine tıklayın",
-            Font = NightPitchTheme.FontHeadline(16f),
+            Text = "Saha ve Saat Seçimi\n1. Saha seçin • 2. Tarih ve boş saat dilimine tıklayın",
+            Font = NightPitchTheme.FontHeadline(13f),
             ForeColor = NightPitchTheme.OnCard,
             Dock = DockStyle.Top,
-            Height = 56
+            Height = 72
         });
 
         var right = new Panel
@@ -89,19 +93,19 @@ public class MusteriRezerveForm : XtraForm
             Padding = new Padding(20),
             Margin = new Padding(16, 0, 0, 0)
         };
-        right.Controls.Add(new Label
+        var ozetBaslik = new Label
         {
             Text = "Rezervasyon Özeti",
             Font = NightPitchTheme.FontHeadline(14f),
             ForeColor = NightPitchTheme.OnCard,
             Dock = DockStyle.Top,
             Height = 36
-        });
+        };
 
         var ozet = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 120,
+            Height = 150,
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false
         };
@@ -114,6 +118,9 @@ public class MusteriRezerveForm : XtraForm
         _ekipman.Dock = DockStyle.Top;
         _ekipman.Height = 140;
         _ekipman.CheckOnClick = true;
+        _ekipman.BorderStyle = BorderStyle.None;
+        _ekipman.BackColor = NightPitchTheme.SurfaceCardSubtle;
+        _ekipman.ForeColor = NightPitchTheme.OnCard;
         _ekipman.Font = NightPitchTheme.FontBody(10f);
         _ekipman.ItemCheck += (_, _) => BeginInvoke(GuncelleToplam);
 
@@ -150,6 +157,7 @@ public class MusteriRezerveForm : XtraForm
             Height = 28
         });
         right.Controls.Add(ozet);
+        right.Controls.Add(ozetBaslik);
 
         root.Controls.Add(left, 0, 0);
         root.Controls.Add(right, 1, 0);
@@ -188,6 +196,7 @@ public class MusteriRezerveForm : XtraForm
             btn.Click += async (_, _) =>
             {
                 _seciliSahaId = s.Id;
+                SaatSeciminiTemizle();
                 _sahaFiyat = s.SaatlikUcret;
                 _ozetSaha.Text = $"Saha: {s.Ad}";
                 foreach (SimpleButton b in _sahaSecim.Controls.OfType<SimpleButton>())
@@ -201,7 +210,7 @@ public class MusteriRezerveForm : XtraForm
                     }
                 }
                 GuncelleToplam();
-                await SaatleriYukleAsync();
+                await UiHelpers.GuvenliCalistirAsync(SaatleriYukleAsync, _sahaSecim);
             };
             _sahaSecim.Controls.Add(btn);
         }
@@ -213,7 +222,7 @@ public class MusteriRezerveForm : XtraForm
             var btn = new SimpleButton
             {
                 Text = d.ToString("dd MMM dddd", new System.Globalization.CultureInfo("tr-TR")),
-                Size = new Size(140, 44),
+                Size = new Size(132, 44),
                 Tag = d,
                 Margin = new Padding(0, 0, 8, 0)
             };
@@ -227,7 +236,8 @@ public class MusteriRezerveForm : XtraForm
             btn.Click += async (_, _) =>
             {
                 _seciliTarih = d;
-                _seciliBaslangic = null;
+                SaatSeciminiTemizle();
+                GuncelleToplam();
                 foreach (SimpleButton b in _tarihSecim.Controls.OfType<SimpleButton>())
                 {
                     if ((DateTime)b.Tag! == d) NightPitchTheme.StylePrimaryButton(b);
@@ -239,7 +249,7 @@ public class MusteriRezerveForm : XtraForm
                     }
                 }
                 _ozetTarih.Text = $"Tarih: {d:dd MMM yyyy}";
-                await SaatleriYukleAsync();
+                await UiHelpers.GuvenliCalistirAsync(SaatleriYukleAsync, _tarihSecim);
             };
             _tarihSecim.Controls.Add(btn);
         }
@@ -249,21 +259,25 @@ public class MusteriRezerveForm : XtraForm
             ((SimpleButton)_sahaSecim.Controls[0]).PerformClick();
     }
 
+    private void SaatSeciminiTemizle()
+    {
+        _seciliBaslangic = null;
+        _ozetSaat.Text = "Saat: —";
+    }
+
     private async Task SaatleriYukleAsync()
     {
-        _saatSecim.Controls.Clear();
         if (_seciliSahaId is null) return;
 
-        var mevcut = await _rezervasyonService.ListeleAsync(_seciliTarih, _seciliSahaId);
-        var dolu = mevcut
-            .Where(x => x.Durum != RezervasyonDurumu.Iptal)
-            .Select(x => x.BaslangicSaati)
-            .ToHashSet();
+        // Saatler sahanın çalışma saatlerinden gelir; dolu ve geçmiş saatler seçilemez.
+        var gunluk = await _analizService.GunlukDolulukAsync(_seciliSahaId.Value, _seciliTarih);
+        _saatSecim.Controls.Clear();
 
-        foreach (var saat in Enumerable.Range(17, 8).Select(h => new TimeSpan(h % 24, 0, 0)))
+        foreach (var slot in gunluk.Slotlar.Where(x => !x.Gecti))
         {
-            var bitis = saat.Add(TimeSpan.FromHours(1));
-            var musait = !dolu.Contains(saat);
+            var saat = slot.Baslangic;
+            var bitis = slot.Bitis;
+            var musait = slot.Musait;
             var btn = new SimpleButton
             {
                 Size = new Size(150, 56),
@@ -303,12 +317,15 @@ public class MusteriRezerveForm : XtraForm
                     _seciliBaslangic = saat;
                     _ozetSaat.Text = $"Saat: {saat:hh\\:mm} – {bitis:hh\\:mm}";
                     GuncelleToplam();
-                    await SaatleriYukleAsync();
+                    await UiHelpers.GuvenliCalistirAsync(SaatleriYukleAsync, _saatSecim);
                 };
             }
 
             _saatSecim.Controls.Add(btn);
         }
+
+        if (_saatSecim.Controls.Count == 0)
+            _saatSecim.Controls.Add(NightPitchTheme.CreateMutedLabel("Bu gün için kalan saat yok. Başka bir tarih seçin."));
     }
 
     private void GuncelleToplam()
@@ -352,13 +369,20 @@ public class MusteriRezerveForm : XtraForm
                     kalemler.Add((_urunler[i].Id, 1));
             }
 
+            var mesaj = "Rezervasyonunuz oluşturuldu. Ödemeyi tesiste yapabilirsiniz.";
             if (kalemler.Count > 0)
             {
-                await _satisService.SatisYapAsync(
-                    musteri.Id, rez.Id, null, kalemler, OdemeTipi.Nakit);
+                try
+                {
+                    await _satisService.SatisYapAsync(musteri.Id, rez.Id, null, kalemler, odemeTipi: null);
+                }
+                catch (BusinessException ex)
+                {
+                    mesaj = $"Rezervasyonunuz oluşturuldu ancak ekipman eklenemedi: {ex.Message}";
+                }
             }
 
-            XtraMessageBox.Show("Rezervasyonunuz oluşturuldu.", "Başarılı");
+            XtraMessageBox.Show(mesaj, "Rezervasyon");
             FormHost.ShellOf<MusteriShellForm>(this)?.Navigate("rezervasyonlarim");
         }, _btnTamamla);
     }

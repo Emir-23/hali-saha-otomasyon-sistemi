@@ -49,63 +49,66 @@ public class DashboardForm : XtraForm
 
     private void BuildUi()
     {
-        var root = new Panel { Dock = DockStyle.Fill, BackColor = NightPitchTheme.Surface, Padding = new Padding(24) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = NightPitchTheme.Surface,
+            Padding = new Padding(24),
+            ColumnCount = 1,
+            RowCount = 5
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        // Üst: karşılama
         _lblHosgeldin.Text = $"Hoş Geldiniz, {Oturum.AktifKullanici?.AdSoyad}";
         _lblHosgeldin.Appearance.Font = NightPitchTheme.FontDisplay(22f);
         _lblHosgeldin.Appearance.ForeColor = NightPitchTheme.OnSurface;
         _lblHosgeldin.Appearance.Options.UseFont = true;
         _lblHosgeldin.Appearance.Options.UseForeColor = true;
-        _lblHosgeldin.Location = new Point(24, 16);
+        _lblHosgeldin.Dock = DockStyle.Fill;
+        _lblHosgeldin.AutoSizeMode = LabelAutoSizeMode.None;
 
-        _lblTarih.Text = DateTime.Now.ToString("dd MMMM yyyy, dddd — Operasyon özeti", new System.Globalization.CultureInfo("tr-TR"));
+        _lblTarih.Text = DateTime.Now.ToString("dd MMMM yyyy, dddd' — Operasyon özeti'", new System.Globalization.CultureInfo("tr-TR"));
         _lblTarih.Appearance.ForeColor = NightPitchTheme.OnSurfaceMuted;
         _lblTarih.Appearance.Font = NightPitchTheme.FontBody(10f);
         _lblTarih.Appearance.Options.UseForeColor = true;
         _lblTarih.Appearance.Options.UseFont = true;
-        _lblTarih.Location = new Point(24, 52);
+        _lblTarih.Dock = DockStyle.Fill;
+        _lblTarih.AutoSizeMode = LabelAutoSizeMode.None;
 
-        // Hızlı aksiyonlar
-        var actions = new FlowLayoutPanel
-        {
-            Location = new Point(24, 90),
-            Size = new Size(1200, 60),
-            WrapContents = false
-        };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
         actions.Controls.Add(MakeAccent("＋  Yeni Rezervasyon", () => ParentNavigate("rezervasyon")));
         actions.Controls.Add(MakeGhost("Ürün Satışı", () => ParentNavigate("satis")));
         actions.Controls.Add(MakeGhost("Kasa", () => ParentNavigate("kasa")));
+        actions.Controls.Add(MakeGhost("Saha Yönetimi", () => ParentNavigate("saha")));
         actions.Controls.Add(MakeGhost("AI Analiz", () => ParentNavigate("ai")));
+        actions.Controls.Add(MakeGhost("Raporlar", () => ParentNavigate("rapor")));
         actions.Controls.Add(MakeGhost("Yenile", () => _ = YukleAsync()));
 
-        // KPI kartları
-        var kpis = new TableLayoutPanel
-        {
-            Location = new Point(24, 160),
-            Size = new Size(1200, 110),
-            ColumnCount = 4,
-            RowCount = 1
-        };
+        var kpis = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1 };
         for (var i = 0; i < 4; i++)
             kpis.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-
         kpis.Controls.Add(MakeKpiCard("Bugünkü Rezervasyon", _kpiRez), 0, 0);
         kpis.Controls.Add(MakeKpiCard("Günlük Kasa", _kpiKasa), 1, 0);
         kpis.Controls.Add(MakeKpiCard("Kritik Stok", _kpiStok), 2, 0);
         kpis.Controls.Add(MakeKpiCard("Ortalama Doluluk", _kpiDoluluk), 3, 0);
 
-        // Alt: tablo + dikkat
-        var bottom = new Panel { Location = new Point(24, 290), Size = new Size(1200, 420) };
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72));
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
 
         var tableCard = NightPitchTheme.CreateCardPanel();
-        tableCard.Location = new Point(0, 0);
-        tableCard.Size = new Size(860, 420);
+        tableCard.Dock = DockStyle.Fill;
+        tableCard.Margin = new Padding(0, 0, 12, 0);
         var tableTitle = new Label
         {
             Text = "Bugünkü Rezervasyonlar",
             Font = NightPitchTheme.FontHeadline(12f),
             ForeColor = NightPitchTheme.OnCard,
+            BackColor = NightPitchTheme.SurfaceCard,
             Dock = DockStyle.Top,
             Height = 44,
             Padding = new Padding(16, 12, 0, 0)
@@ -114,68 +117,47 @@ public class DashboardForm : XtraForm
         tableCard.Controls.Add(_grid);
         tableCard.Controls.Add(tableTitle);
 
-        var dikkat = new Panel
-        {
-            Location = new Point(880, 0),
-            Size = new Size(320, 420),
-            BackColor = NightPitchTheme.SurfacePanel
-        };
+        var dikkat = new Panel { Dock = DockStyle.Fill, BackColor = NightPitchTheme.SurfacePanel, Padding = new Padding(16) };
         var dikkatTitle = new Label
         {
-            Text = "⚠  Dikkat",
+            Text = "Dikkat",
             Font = NightPitchTheme.FontHeadline(12f),
             ForeColor = NightPitchTheme.OnSurface,
-            Location = new Point(16, 16),
-            AutoSize = true
+            Dock = DockStyle.Top,
+            Height = 36
         };
-        _dikkat1.AutoSize = false;
-        _dikkat1.Size = new Size(288, 90);
-        _dikkat1.Location = new Point(16, 60);
-        _dikkat1.Appearance.BackColor = NightPitchTheme.SurfacePanelElevated;
-        _dikkat1.Appearance.ForeColor = NightPitchTheme.OnSurface;
-        _dikkat1.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
-        _dikkat1.Appearance.Options.UseBackColor = true;
-        _dikkat1.Appearance.Options.UseForeColor = true;
-        _dikkat1.Padding = new Padding(10);
-        _dikkat1.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
+        StyleDikkat(_dikkat1);
+        StyleDikkat(_dikkat2);
+        _dikkat1.Dock = DockStyle.Top;
+        _dikkat1.Height = 96;
+        _dikkat2.Dock = DockStyle.Top;
+        _dikkat2.Height = 96;
+        dikkat.Controls.Add(_dikkat2);
+        dikkat.Controls.Add(_dikkat1);
+        dikkat.Controls.Add(dikkatTitle);
 
-        _dikkat2.AutoSize = false;
-        _dikkat2.Size = new Size(288, 90);
-        _dikkat2.Location = new Point(16, 170);
-        _dikkat2.Appearance.BackColor = NightPitchTheme.SurfacePanelElevated;
-        _dikkat2.Appearance.ForeColor = NightPitchTheme.OnSurface;
-        _dikkat2.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
-        _dikkat2.Appearance.Options.UseBackColor = true;
-        _dikkat2.Appearance.Options.UseForeColor = true;
-        _dikkat2.Padding = new Padding(10);
-        _dikkat2.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
+        bottom.Controls.Add(tableCard, 0, 0);
+        bottom.Controls.Add(dikkat, 1, 0);
 
-        dikkat.Controls.AddRange([dikkatTitle, _dikkat1, _dikkat2]);
-
-        bottom.Controls.Add(tableCard);
-        bottom.Controls.Add(dikkat);
-
-        root.Controls.Add(_lblHosgeldin);
-        root.Controls.Add(_lblTarih);
-        root.Controls.Add(actions);
-        root.Controls.Add(kpis);
-        root.Controls.Add(bottom);
-
-        root.Resize += (_, _) =>
-        {
-            var w = Math.Max(900, root.ClientSize.Width - 48);
-            actions.Width = w;
-            kpis.Width = w;
-            bottom.Width = w;
-            bottom.Height = Math.Max(300, root.ClientSize.Height - 310);
-            tableCard.Width = (int)(w * 0.72);
-            tableCard.Height = bottom.Height;
-            dikkat.Left = tableCard.Right + 16;
-            dikkat.Width = w - tableCard.Width - 16;
-            dikkat.Height = bottom.Height;
-        };
-
+        root.Controls.Add(_lblHosgeldin, 0, 0);
+        root.Controls.Add(_lblTarih, 0, 1);
+        root.Controls.Add(actions, 0, 2);
+        root.Controls.Add(kpis, 0, 3);
+        root.Controls.Add(bottom, 0, 4);
         Controls.Add(root);
+    }
+
+    private static void StyleDikkat(LabelControl lbl)
+    {
+        lbl.AutoSizeMode = LabelAutoSizeMode.None;
+        lbl.Appearance.BackColor = NightPitchTheme.SurfacePanelElevated;
+        lbl.Appearance.ForeColor = NightPitchTheme.OnSurface;
+        lbl.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
+        lbl.Appearance.Options.UseBackColor = true;
+        lbl.Appearance.Options.UseForeColor = true;
+        lbl.Padding = new Padding(10);
+        lbl.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
+        lbl.Margin = new Padding(0, 0, 0, 12);
     }
 
     private Panel MakeKpiCard(string title, LabelControl valueLabel)

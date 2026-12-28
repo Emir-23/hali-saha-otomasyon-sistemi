@@ -1,4 +1,6 @@
 using DevExpress.XtraEditors;
+using HaliSaha.Business.Exceptions;
+using HaliSaha.Business.Interfaces;
 using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
 using Microsoft.Extensions.Configuration;
@@ -9,6 +11,7 @@ namespace HaliSaha.UI.Forms;
 public class AyarlarForm : XtraForm
 {
     private readonly IConfiguration _configuration;
+    private readonly ISahaService _sahaService;
     private readonly TextEdit _txtTesis = new();
     private readonly TextEdit _txtAcilis = new();
     private readonly TextEdit _txtKapanis = new();
@@ -21,8 +24,9 @@ public class AyarlarForm : XtraForm
     private string _yogunluk = "Rahat";
     private SistemAyarlari _ayar = new();
 
-    public AyarlarForm(IConfiguration configuration)
+    public AyarlarForm(IConfiguration configuration, ISahaService sahaService)
     {
+        _sahaService = sahaService;
         _configuration = configuration;
         Text = "Sistem Ayarları";
         FormBorderStyle = FormBorderStyle.None;
@@ -35,7 +39,11 @@ public class AyarlarForm : XtraForm
         _txtKapanis.Properties.Mask.EditMask = "90:00";
 
         BuildUi();
-        Load += (_, _) => Yukle();
+        Load += async (_, _) => await UiHelpers.GuvenliCalistirAsync(async () =>
+        {
+            Yukle();
+            await SaatleriGosterAsync();
+        });
     }
 
     private void BuildUi()
@@ -61,7 +69,7 @@ public class AyarlarForm : XtraForm
 
         var btnKaydet = new SimpleButton { Text = "Ayarları Kaydet", Size = new Size(160, 48), Anchor = AnchorStyles.Top | AnchorStyles.Right };
         NightPitchTheme.StyleAccentButton(btnKaydet);
-        btnKaydet.Click += (_, _) => Kaydet();
+        btnKaydet.Click += async (_, _) => await UiHelpers.GuvenliCalistirAsync(KaydetAsync, btnKaydet);
 
         var body = new TableLayoutPanel
         {
@@ -79,7 +87,7 @@ public class AyarlarForm : XtraForm
         isletme.Padding = new Padding(16);
         var iTitle = new Label
         {
-            Text = "İşletme & Çalışma Düzeni",
+            Text = "İşletme ve Çalışma Düzeni",
             Font = NightPitchTheme.FontHeadline(12f),
             ForeColor = NightPitchTheme.OnCard,
             Dock = DockStyle.Top,
@@ -88,16 +96,17 @@ public class AyarlarForm : XtraForm
 
         var fields = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(0, 8, 0, 0) };
         fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
-        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
-        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
+        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
+        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 110));
         fields.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
         fields.Controls.Add(Labeled("İşletme / Tesis Adı", _txtTesis), 0, 0);
 
         var saatRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
         for (var i = 0; i < 3; i++) saatRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.3f));
-        saatRow.Controls.Add(Labeled("Varsayılan Açılış", _txtAcilis), 0, 0);
-        saatRow.Controls.Add(Labeled("Varsayılan Kapanış", _txtKapanis), 1, 0);
+        saatRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        saatRow.Controls.Add(Labeled("Açılış (tüm sahalar)", _txtAcilis), 0, 0);
+        saatRow.Controls.Add(Labeled("Kapanış (tüm sahalar)", _txtKapanis), 1, 0);
         saatRow.Controls.Add(Labeled("Para Birimi", _cmbPara), 2, 0);
         fields.Controls.Add(saatRow, 0, 1);
 
@@ -120,10 +129,8 @@ public class AyarlarForm : XtraForm
         });
         _btnRahat.Size = new Size(80, 36);
         _btnYogun.Size = new Size(80, 36);
-        _btnRahat.Location = new Point(320, 16);
-        _btnYogun.Location = new Point(410, 16);
-        _btnRahat.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        _btnYogun.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _btnRahat.Location = new Point(0, 54);
+        _btnYogun.Location = new Point(110, 54);
         _btnRahat.Click += (_, _) => YogunlukSec("Rahat");
         _btnYogun.Click += (_, _) => YogunlukSec("Yoğun");
         yogunPanel.Controls.Add(_btnRahat);
@@ -185,12 +192,11 @@ public class AyarlarForm : XtraForm
         yedek.Appearance.BorderColor = NightPitchTheme.OutlineDark;
         yedek.Appearance.Options.UseBackColor = true;
         yedek.Appearance.Options.UseBorderColor = true;
-        yedek.LookAndFeel.UseDefaultLookAndFeel = false;
-        yedek.LookAndFeel.Style = DevExpress.LookAndFeel.LookAndFeelStyle.Flat;
+        yedek.LookAndFeel.UseDefaultLookAndFeel = true;
         yedek.Padding = new Padding(16);
         yedek.Controls.Add(new Label
         {
-            Text = "Yedekleme Hatırlatıcısı",
+            Text = "Veritabanı Yedeği",
             Font = NightPitchTheme.FontHeadline(11f),
             ForeColor = NightPitchTheme.OnSurface,
             Dock = DockStyle.Top,
@@ -205,8 +211,10 @@ public class AyarlarForm : XtraForm
         _lblYedek.Dock = DockStyle.Fill;
         var btnYedek = new SimpleButton { Text = "Şimdi Yedek Al", Dock = DockStyle.Bottom, Height = 44 };
         NightPitchTheme.StyleGhostButton(btnYedek);
-        btnYedek.Click += (_, _) => YedekAl();
+        btnYedek.Click += async (_, _) => await UiHelpers.GuvenliCalistirAsync(YedekAlAsync, btnYedek);
+        _lblYedek.AutoSizeMode = LabelAutoSizeMode.None;
         yedek.Controls.Add(_lblYedek);
+        _lblYedek.BringToFront();
         yedek.Controls.Add(btnYedek);
 
         sag.Controls.Add(yedek);
@@ -250,8 +258,6 @@ public class AyarlarForm : XtraForm
     {
         _ayar = SistemAyarlariStore.Yukle();
         _txtTesis.Text = _ayar.TesisAdi;
-        _txtAcilis.Text = _ayar.Acilis;
-        _txtKapanis.Text = _ayar.Kapanis;
         _cmbPara.Text = _ayar.ParaBirimi;
         YogunlukSec(_ayar.Yogunluk);
 
@@ -265,7 +271,7 @@ public class AyarlarForm : XtraForm
         _lblGeminiDurum.Appearance.Options.UseForeColor = true;
 
         _lblYedek.Text = string.IsNullOrWhiteSpace(_ayar.SonYedekZamani)
-            ? "Henüz yerel yedek kaydı yok. Kasa kapanışında ek yedek alınması önerilir."
+            ? "Henüz yedek alınmadı. Kasa kapanışında ek yedek alınması önerilir."
             : $"Son yerel veritabanı yedeği: {_ayar.SonYedekZamani}. Kasa kapanışında ek yedek alınması önerilir.";
     }
 
@@ -286,11 +292,31 @@ public class AyarlarForm : XtraForm
         }
     }
 
-    private void Kaydet()
+    private async Task SaatleriGosterAsync()
     {
+        var saha = (await _sahaService.ListeleAsync()).FirstOrDefault();
+        if (saha is null) return;
+        _txtAcilis.Text = SaatMetni(saha.AcilisSaati);
+        _txtKapanis.Text = SaatMetni(saha.KapanisSaati);
+    }
+
+    private static string SaatMetni(TimeSpan saat) => $"{(int)saat.TotalHours:00}:{saat.Minutes:00}";
+
+    private static TimeSpan SaatOku(string metin, string alan)
+    {
+        var parca = metin.Trim().Split(':');
+        if (parca.Length == 2 && int.TryParse(parca[0], out var s) && int.TryParse(parca[1], out var d)
+            && s is >= 0 and <= 24 && d is >= 0 and < 60 && (s < 24 || d == 0))
+            return new TimeSpan(s, d, 0);
+        throw new BusinessException($"{alan} saati geçersiz. Örnek: 09:00 (gece yarısı için 24:00).");
+    }
+
+    private async Task KaydetAsync()
+    {
+        await _sahaService.CalismaSaatleriniGuncelleAsync(
+            SaatOku(_txtAcilis.Text, "Açılış"), SaatOku(_txtKapanis.Text, "Kapanış"));
+
         _ayar.TesisAdi = _txtTesis.Text.Trim();
-        _ayar.Acilis = _txtAcilis.Text.Trim();
-        _ayar.Kapanis = _txtKapanis.Text.Trim();
         _ayar.ParaBirimi = _cmbPara.Text;
         _ayar.Yogunluk = _yogunluk;
         SistemAyarlariStore.Kaydet(_ayar);
@@ -320,11 +346,13 @@ public class AyarlarForm : XtraForm
         XtraMessageBox.Show("API anahtarı kaydedildi. Uygulamayı yeniden başlatmanız önerilir.", "Gemini");
     }
 
-    private void YedekAl()
+    private async Task YedekAlAsync()
     {
-        var conn = _configuration.GetConnectionString("Default") ?? "halisaha";
-        var path = SistemAyarlariStore.YedekAl(conn);
+        var path = await VeritabaniYedekleyici.YedekAlAsync(
+            _configuration.GetConnectionString("Default")!, _configuration["Yedek:MysqldumpYolu"]);
+        _ayar.SonYedekZamani = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
+        SistemAyarlariStore.Kaydet(_ayar);
         Yukle();
-        XtraMessageBox.Show($"Yedek kaydı oluşturuldu:\n{path}", "Yedekleme");
+        XtraMessageBox.Show($"Veritabanı yedeklendi:\n{path}", "Yedekleme");
     }
 }

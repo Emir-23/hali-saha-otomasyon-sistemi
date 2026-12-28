@@ -93,7 +93,7 @@ public class KasaForm : XtraForm
 
         var title = new Label
         {
-            Text = "Kasa & Ödemeler",
+            Text = "Kasa ve Ödemeler",
             Font = NightPitchTheme.FontHeadline(16f),
             ForeColor = NightPitchTheme.OnSurface,
             AutoSize = true,
@@ -155,11 +155,11 @@ public class KasaForm : XtraForm
         _grid.Dock = DockStyle.Fill;
         tableCard.Controls.Add(_grid);
 
-        var sag = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 0, 0, 0) };
+        var sag = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 0, 0, 0), AutoScroll = true };
 
         var tahsilCard = NightPitchTheme.CreateCardPanel();
         tahsilCard.Dock = DockStyle.Top;
-        tahsilCard.Height = 340;
+        tahsilCard.Height = 370;
         tahsilCard.Padding = new Padding(16);
         var tahsilTitle = new Label
         {
@@ -214,7 +214,8 @@ public class KasaForm : XtraForm
         tahsilCard.Controls.Add(tahsilTitle);
 
         var manuelCard = NightPitchTheme.CreateCardPanel();
-        manuelCard.Dock = DockStyle.Fill;
+        manuelCard.Dock = DockStyle.Top;
+        manuelCard.Height = 330;
         manuelCard.Padding = new Padding(16);
         manuelCard.Controls.Add(new Label
         {
@@ -236,6 +237,7 @@ public class KasaForm : XtraForm
         _btnManuel.Click += async (_, _) => await ManuelKaydetAsync();
         manuelCard.Controls.Add(mFields);
         manuelCard.Controls.Add(_btnManuel);
+        mFields.BringToFront();
 
         sag.Controls.Add(manuelCard);
         sag.Controls.Add(tahsilCard);
@@ -305,17 +307,15 @@ public class KasaForm : XtraForm
     private async Task RezervasyonlariDoldurAsync()
     {
         var liste = await _rezervasyonService.ListeleAsync(DateTime.Today);
-        var odemeler = await _kasaService.ListeleAsync(DateTime.Today.AddDays(-30), DateTime.Today.AddDays(1));
 
         var aktif = liste.Where(x => x.Durum is RezervasyonDurumu.Onaylandi or RezervasyonDurumu.Beklemede or RezervasyonDurumu.Tamamlandi).ToList();
         _rezList = aktif.Select(r =>
         {
-            var odenen = odemeler.Where(o => o.RezervasyonId == r.Id).Sum(o => o.Tutar);
-            var kalan = Math.Max(0, r.Tutar - odenen);
+            var ekstra = r.EkstraKalan > 0 ? $" (ekstra {r.EkstraKalan:N0} ₺ dahil)" : "";
             return (
                 r.Id,
-                $"{r.BaslangicSaati:hh\\:mm} • {r.Saha.Ad} — {r.Musteri.AdSoyad}",
-                kalan
+                $"{r.BaslangicSaati:hh\\:mm} • {r.Saha.Ad} — {r.Musteri.AdSoyad}{ekstra}",
+                r.KalanTutar
             );
         }).Where(x => x.Item3 > 0).ToList();
 
@@ -354,7 +354,8 @@ public class KasaForm : XtraForm
                 Kaynak = o.RezervasyonId != null
                     ? $"Rezervasyon {(o.Rezervasyon?.Saha?.Ad is string s ? $"({s})" : $"#{o.RezervasyonId}")}"
                     : o.SatisId != null ? "Ürün Satışı (POS)" : "-",
-                Musteri = o.Rezervasyon?.Musteri?.AdSoyad ?? "-",
+                Musteri = o.Rezervasyon?.Musteri?.AdSoyad ?? o.Satis?.Musteri?.AdSoyad ?? "-",
+                Aciklama = o.Aciklama ?? "-",
                 AlanPersonel = o.AlanKullanici?.AdSoyad ?? "-",
                 Tutar = $"{o.Tutar:N0} ₺"
             }).ToList());

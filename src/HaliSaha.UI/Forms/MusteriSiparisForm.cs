@@ -125,6 +125,7 @@ public class MusteriSiparisForm : XtraForm
             Height = 24
         });
         right.Controls.Add(_sepet);
+        _sepet.BringToFront(); // Fill en son yerleşmeli; yoksa toplam ve düğmeyi örter
 
         root.Controls.Add(left, 0, 0);
         root.Controls.Add(right, 1, 0);
@@ -177,7 +178,7 @@ public class MusteriSiparisForm : XtraForm
             {
                 Text = $"{u.BirimFiyat:N0} ₺",
                 Font = NightPitchTheme.FontHeadline(14f),
-                ForeColor = Color.FromArgb(0x00, 0x39, 0x1A),
+                ForeColor = NightPitchTheme.Accent,
                 AutoSize = true,
                 Location = new Point(14, 76)
             });
@@ -238,9 +239,9 @@ public class MusteriSiparisForm : XtraForm
             var rez = _yaklasan[_cmbRez.SelectedIndex];
             var kalemler = _sepetKalem.Select(x => (x.Urun.Id, x.Adet)).ToList();
             await _satisService.SatisYapAsync(
-                Oturum.AktifMusteri!.Id, rez.Id, null, kalemler, OdemeTipi.Nakit);
+                Oturum.AktifMusteri!.Id, rez.Id, null, kalemler, odemeTipi: null);
 
-            XtraMessageBox.Show("Sipariş maç öncesi hazırlanmak üzere alındı.", "Başarılı");
+            XtraMessageBox.Show("Sipariş alındı. Ödemeyi tesiste yapabilirsiniz.", "Başarılı");
             _sepetKalem.Clear();
             SepetGuncelle();
         }, _btnHazirla);

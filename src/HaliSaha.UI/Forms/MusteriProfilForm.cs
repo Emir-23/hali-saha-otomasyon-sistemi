@@ -114,7 +114,7 @@ public class MusteriProfilForm : XtraForm
         };
         form.Controls.Add(new Label
         {
-            Text = "Hesap & Takım Bilgileri",
+            Text = "Hesap ve Takım Bilgileri",
             Font = NightPitchTheme.FontHeadline(14f),
             ForeColor = NightPitchTheme.OnCard,
             Dock = DockStyle.Top,

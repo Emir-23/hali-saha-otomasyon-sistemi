@@ -2,6 +2,7 @@ using DevExpress.XtraEditors;
 using DevExpress.XtraGrid;
 using DevExpress.XtraGrid.Views.Grid;
 using HaliSaha.Business.Interfaces;
+using HaliSaha.Business.Pricing;
 using HaliSaha.Data.Entities;
 using HaliSaha.Data.Enums;
 using HaliSaha.UI.Helpers;
@@ -92,7 +93,8 @@ public class RezervasyonForm : XtraForm
 
         Load += async (_, _) =>
         {
-            await KombolariDoldurAsync();
+            await UiHelpers.GuvenliCalistirAsync(KombolariDoldurAsync);
+            _hazir = true;
             await YenileHepsiAsync();
         };
     }
@@ -117,10 +119,10 @@ public class RezervasyonForm : XtraForm
             Font = NightPitchTheme.FontBody(9f),
             ForeColor = NightPitchTheme.OnCardMuted,
             AutoSize = true,
-            Location = new Point(16, 40)
+            Location = new Point(16, 44)
         };
 
-        var filters = new FlowLayoutPanel { Location = new Point(12, 70), Size = new Size(420, 50) };
+        var filters = new FlowLayoutPanel { Location = new Point(12, 70), Size = new Size(440, 50), WrapContents = false };
         filters.Controls.AddRange([
             new Label { Text = "Tarih", AutoSize = true, Padding = new Padding(0, 10, 4, 0), ForeColor = NightPitchTheme.OnCardMuted },
             _dtSol,
@@ -179,12 +181,13 @@ public class RezervasyonForm : XtraForm
         _lblTahmini.Appearance.Options.UseForeColor = true;
         _lblTahmini.Location = new Point(320, 12);
 
+        _cmbSahaSol.Width = 180;
         _cmbSahaForm.Location = new Point(16, 55); _cmbSahaForm.Width = 180;
         _cmbMusteri.Location = new Point(210, 55); _cmbMusteri.Width = 200;
         _dtForm.Location = new Point(420, 55); _dtForm.Width = 120;
         _numBas.Location = new Point(16, 110); _numBas.Width = 70;
         _numBit.Location = new Point(100, 110); _numBit.Width = 70;
-        _chkYogun.Location = new Point(190, 115); _chkYogun.Width = 140;
+        _chkYogun.Location = new Point(190, 115); _chkYogun.Width = 155;
         _btnEkle.Location = new Point(350, 105); _btnEkle.Size = new Size(180, 44);
 
         formCard.Controls.AddRange([
@@ -244,6 +247,10 @@ public class RezervasyonForm : XtraForm
         return col;
     }
 
+    private bool _hazir;
+    private bool _yenileniyor;
+    private bool _yenilemeBekliyor;
+
     private async Task KombolariDoldurAsync()
     {
         _sahalar = await _sahaService.ListeleAsync();
@@ -264,20 +271,46 @@ public class RezervasyonForm : XtraForm
         if (_musteriler.Count > 0) _cmbMusteri.SelectedIndex = 0;
     }
 
+    /// <summary>
+    /// Aynı DbContext üzerinde iki sorgu çakışmasın diye yenilemeler tek tek çalışır.
+    /// Yenileme sürerken gelen istek, bitince bir kez daha yenileme yapar.
+    /// </summary>
     private async Task YenileHepsiAsync()
     {
-        await SlotlariYukleAsync();
-        await TabloYukleAsync();
-        GuncelleTahmini();
+        if (!_hazir) return;
+        _yenilemeBekliyor = true;
+        if (_yenileniyor) return;
+
+        _yenileniyor = true;
+        try
+        {
+            while (_yenilemeBekliyor)
+            {
+                _yenilemeBekliyor = false;
+                await SlotlariYukleAsync();
+                await TabloYukleAsync();
+                GuncelleTahmini();
+            }
+        }
+        finally
+        {
+            _yenileniyor = false;
+        }
     }
 
     private void GuncelleTahmini()
     {
         if (_cmbSahaForm.SelectedIndex < 0 || _cmbSahaForm.SelectedIndex >= _sahalar.Count) return;
         var saha = _sahalar[_cmbSahaForm.SelectedIndex];
-        var saat = Math.Max(1, (double)(_numBit.Value - _numBas.Value));
-        var tutar = saha.SaatlikUcret * (decimal)saat;
-        if (_chkYogun.Checked) tutar *= 1.1m;
+        if (_numBit.Value <= _numBas.Value)
+        {
+            _lblTahmini.Text = "Tahmini: —";
+            return;
+        }
+
+        IFiyatlandirmaStratejisi strateji = _chkYogun.Checked ? new YogunSaatFiyatlandirma() : new StandartFiyatlandirma();
+        var tutar = strateji.Hesapla(saha, _dtForm.DateTime.Date,
+            TimeSpan.FromHours((double)_numBas.Value), TimeSpan.FromHours((double)_numBit.Value));
         _lblTahmini.Text = $"Tahmini: {tutar:N0} ₺";
     }
 

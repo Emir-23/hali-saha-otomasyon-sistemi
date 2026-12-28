@@ -36,9 +36,11 @@ public class SahaForm : XtraForm
 
         var ust = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 70, Padding = new Padding(8) };
         var btnKaydet = new SimpleButton { Text = "Kaydet", Width = 90 };
+        var btnYeni = new SimpleButton { Text = "Yeni Saha", Width = 90 };
         var btnPasif = new SimpleButton { Text = "Pasif Yap", Width = 90 };
         var btnYenile = new SimpleButton { Text = "Yenile", Width = 90 };
         btnKaydet.Click += async (_, _) => await KaydetAsync();
+        btnYeni.Click += (_, _) => FormuTemizle();
         btnPasif.Click += async (_, _) => await PasifAsync();
         btnYenile.Click += async (_, _) => await YukleAsync();
 
@@ -46,7 +48,7 @@ public class SahaForm : XtraForm
             new LabelControl { Text = "Ad", Padding = new Padding(0, 8, 0, 0) }, _txtAd,
             new LabelControl { Text = "Saatlik Ücret", Padding = new Padding(0, 8, 0, 0) }, _numUcret,
             new LabelControl { Text = "Açıklama", Padding = new Padding(0, 8, 0, 0) }, _txtAciklama,
-            btnKaydet, btnPasif, btnYenile
+            btnYeni, btnKaydet, btnPasif, btnYenile
         ]);
 
         _view.FocusedRowChanged += (_, _) =>
@@ -64,9 +66,29 @@ public class SahaForm : XtraForm
         Load += async (_, _) => await YukleAsync();
     }
 
+    private void FormuTemizle()
+    {
+        _seciliId = null;
+        _txtAd.Text = "";
+        _numUcret.Value = 0;
+        _txtAciklama.Text = "";
+        _txtAd.Focus();
+    }
+
     private async Task YukleAsync() =>
         await UiHelpers.GuvenliCalistirAsync(async () =>
-            DxGrid.Bind(_grid, await _service.ListeleAsync(false)));
+        {
+            DxGrid.Bind(_grid, await _service.ListeleAsync(false));
+            foreach (var gizli in new[] { "Id", "Rezervasyonlar", "OlusturmaTarihi" })
+                if (_view.Columns[gizli] is { } kolon) kolon.Visible = false;
+            foreach (var (alan, baslik) in new[]
+                     {
+                         ("Aciklama", "Açıklama"), ("SaatlikUcret", "Saatlik Ücret (₺)"),
+                         ("AcilisSaati", "Açılış"), ("KapanisSaati", "Kapanış")
+                     })
+                if (_view.Columns[alan] is { } kolon) kolon.Caption = baslik;
+            _view.BestFitColumns();
+        });
 
     private async Task KaydetAsync()
     {
