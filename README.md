@@ -1,88 +1,89 @@
 # Halı Saha Otomasyon Sistemi
 
-Nesne Tabanlı Programlama dönem projesi: WinForms masaüstü uygulaması ile halı saha rezervasyonu, ürün satışı, kasa ve Gemini tabanlı doluluk/gelir analizi.
+Nesne Tabanlı Programlama dönem projesi: C# WinForms + DevExpress masaüstü uygulaması. Halı saha rezervasyonu, ürün satışı, kasa, rapor ve Gemini destekli doluluk/gelir analizi.
 
 ## Teknolojiler
 
 - C# / .NET 9 / Windows Forms
-- Entity Framework Core + MySQL (yerel, XAMPP)
+- DevExpress WinForms 26.1.7 (`XtraForm`, `GridControl`, `SimpleButton`, `TextEdit` …)
+- MySQL (XAMPP) + Entity Framework Core
 - Katmanlı mimari: `HaliSaha.UI` · `HaliSaha.Business` · `HaliSaha.Data`
 - Google Gemini API (işletme analizi)
-- DevExpress (kurulum sonrası arayüz bileşenleri eklenecek)
+- GitHub sürüm kontrolü
 
 ## Kurulum
 
 ### 1. MySQL (XAMPP)
 
-1. XAMPP Control Panel'den **MySQL**'i başlatın.
-2. Varsayılan bağlantı: `root` / şifresiz, veritabanı uygulama ilk açılışta oluşur (`halisaha`).
-
-İsterseniz elle:
-
-```sql
-CREATE DATABASE IF NOT EXISTS halisaha CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
+1. XAMPP Control Panel’den **MySQL**’i başlatın.
+2. Varsayılan bağlantı: `root` / şifresiz. Veritabanı (`halisaha`) ilk açılışta oluşur.
 
 ### 2. Yapılandırma
 
-`src/HaliSaha.UI/appsettings.json` içinde bağlantı dizesini kontrol edin:
-
-```json
-"ConnectionStrings": {
-  "Default": "Server=127.0.0.1;Port=3306;Database=halisaha;User=root;Password=;"
-}
-```
-
-### 3. Gemini API anahtarı
-
-1. [Google AI Studio](https://aistudio.google.com/apikey) üzerinden API key alın.
-2. Güvenli yol (önerilen):
+Bağlantı bilgisi ve API anahtarı repoda **bulunmaz**. Örnek dosyayı kopyalayıp doldurun:
 
 ```powershell
 cd src/HaliSaha.UI
-dotnet user-secrets init
+copy appsettings.example.json appsettings.Development.json
+```
+
+`appsettings.Development.json` içinde `ConnectionStrings:Default` alanına kendi MySQL kullanıcı adınızı ve şifrenizi yazın (XAMPP varsayılanı: `root`, şifre boş). Bu dosya `.gitignore` ile hariç tutulur.
+
+Gemini anahtarı aynı dosyaya veya User Secrets'a yazılabilir:
+
+```powershell
+cd src/HaliSaha.UI
 dotnet user-secrets set "Gemini:ApiKey" "SizinAnahtarınız"
 ```
 
-API anahtarını GitHub'a **yüklemeyin**.
+### 3. Çalıştırma
 
-### 4. Çalıştırma
+Visual Studio ile `HaliSahaOtomasyon.sln` açın, başlangıç projesi **HaliSaha.UI**, **F5**.
+
+veya:
 
 ```powershell
-cd "C:\Projelerim\Halı saha otomasyon sistemi"
-dotnet restore
 dotnet run --project src/HaliSaha.UI
 ```
 
-veya Visual Studio ile `HaliSahaOtomasyon.sln` dosyasını açın.
+### 4. Testler
 
-## Varsayılan kullanıcılar
+MySQL açıkken:
 
-| Kullanıcı | Şifre       | Rol     |
-|-----------|-------------|---------|
-| admin     | admin123    | Admin   |
-| gorevli   | gorevli123  | Görevli |
+```powershell
+dotnet test tests/HaliSaha.Tests
+```
+
+Testler ayrı bir `halisaha_test` veritabanı oluşturur ve bitince siler; uygulama verisine dokunmaz.
+
+## Girişler (3 rol)
+
+Giriş ekranında üç sekme vardır:
+
+| Sekme | Kullanıcı / Telefon | Şifre | Açılan menü |
+|-------|---------------------|-------|-------------|
+| Süper Admin | `admin` | `admin123` | Tam yönetim |
+| Personel | `gorevli` | `gorevli123` | Tezgâh operasyonu |
+| Müşteri | `0532 418 92 10` | `123456` | Oyuncu portalı |
 
 ## Modüller
 
-- Giriş / rol (Admin, Görevli)
-- Saha yönetimi
-- Müşteri CRUD
-- Rezervasyon (çakışma kontrolü, yoğun saat fiyatlandırması)
-- Ürün / stok
-- Ürün satışı + ödeme
-- AI analiz: boş saatler, doluluk, gelir, kampanya önerisi (Gemini)
+**Süper Admin:** gösterge paneli, rezervasyon, saha, POS, stok, kasa, müşteri, rapor, AI analiz, ayarlar.
+
+**Personel:** ana panel, hızlı rezervasyon, POS, kasa, müşteri hızlı kayıt.
+
+**Müşteri:** ana sayfa, saha rezerve, rezervasyonlarım, ekstra sipariş, profil.
 
 ## OOP vurguları
 
 - Kalıtım: `BaseEntity`
-- Interface + servis katmanı
+- Kapsülleme: entity property doğrulamaları
+- Interface: `IAuthService`, `IRezervasyonService`, …
 - Çok biçimlilik: `IFiyatlandirmaStratejisi` (`Standart` / `YoğunSaat`)
-- Kapsülleme / doğrulama
-- `try/catch` + `BusinessException`
-- Generic koleksiyonlar
+- İstisna: `BusinessException` + `try/catch`
+- Koleksiyonlar ve katmanlı yapı
 
-## DevExpress
+## Teslim belgeleri
 
-Kurulu sürüm: **26.1.7** (yerel NuGet kaynağı).  
-UI formlarında `GridControl`, `XtraForm`, `SimpleButton`, `TextEdit`, `DateEdit` vb. kullanılıyor.
+- Yazılı rapor taslağı: [RAPOR.md](RAPOR.md)
+- GitHub: https://github.com/Emir-23/hali-saha-otomasyon
