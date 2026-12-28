@@ -16,9 +16,10 @@ public class KasaService : IKasaService
     public Task<List<Odeme>> ListeleAsync(DateTime? baslangic = null, DateTime? bitis = null)
     {
         var q = _db.Odemeler
+            .AsNoTracking()
             .Include(x => x.Rezervasyon)!.ThenInclude(r => r!.Musteri)
             .Include(x => x.Rezervasyon)!.ThenInclude(r => r!.Saha)
-            .Include(x => x.Satis)
+            .Include(x => x.Satis)!.ThenInclude(s => s!.Musteri)
             .Include(x => x.AlanKullanici)
             .AsQueryable();
 
@@ -30,36 +31,65 @@ public class KasaService : IKasaService
         return q.OrderByDescending(x => x.OdemeTarihi).ToListAsync();
     }
 
-    public async Task<Odeme> RezervasyonOdemesiAlAsync(int rezervasyonId, decimal tutar, OdemeTipi tip, int? kullaniciId, string? aciklama = null)
+    public async Task<List<Odeme>> RezervasyonOdemesiAlAsync(int rezervasyonId, decimal tutar, OdemeTipi tip, int? kullaniciId, string? aciklama = null)
     {
         if (tutar <= 0)
             throw new BusinessException("Ödeme tutarı 0'dan büyük olmalıdır.");
 
+        _db.ChangeTracker.Clear();
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Rezervasyonlar
+            .FromSqlInterpolated($"SELECT * FROM `Rezervasyonlar` WHERE `Id` = {rezervasyonId} FOR UPDATE")
+            .ToListAsync();
+
         var rezervasyon = await _db.Rezervasyonlar
             .Include(x => x.Odemeler)
+            .Include(x => x.Satislar).ThenInclude(s => s.Odemeler)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(x => x.Id == rezervasyonId)
             ?? throw new BusinessException("Rezervasyon bulunamadı.");
 
         if (rezervasyon.Durum == RezervasyonDurumu.Iptal)
             throw new BusinessException("İptal rezervasyona ödeme alınamaz.");
+        if (tutar > rezervasyon.KalanTutar)
+            throw new BusinessException($"Fazla ödeme. Kalan: {rezervasyon.KalanTutar:N2} ₺");
 
-        var onceki = rezervasyon.Odemeler.Sum(x => x.Tutar);
-        if (onceki + tutar > rezervasyon.Tutar)
-            throw new BusinessException($"Fazla ödeme. Kalan: {rezervasyon.Tutar - onceki:C2}");
+        // Önce saha ücreti, artan tutar ödenmemiş ekstra siparişler için yazılır.
+        var odemeler = new List<Odeme>();
+        var kalanOdeme = tutar;
 
-        var odeme = new Odeme
+        Odeme Yaz(decimal pay, string varsayilanAciklama) => new()
         {
-            RezervasyonId = rezervasyonId,
-            Tutar = tutar,
+            Tutar = pay,
             OdemeTipi = tip,
             AlanKullaniciId = kullaniciId,
-            Aciklama = aciklama ?? "Rezervasyon tahsilatı",
+            Aciklama = aciklama ?? varsayilanAciklama,
             OdemeTarihi = DateTime.Now
         };
 
-        _db.Odemeler.Add(odeme);
+        var sahaPayi = Math.Min(kalanOdeme, rezervasyon.KalanTutar - rezervasyon.EkstraKalan);
+        if (sahaPayi > 0)
+        {
+            var odeme = Yaz(sahaPayi, "Rezervasyon tahsilatı");
+            odeme.RezervasyonId = rezervasyonId;
+            odemeler.Add(odeme);
+            kalanOdeme -= sahaPayi;
+        }
+
+        foreach (var satis in rezervasyon.Satislar.Where(s => s.Aktif).OrderBy(s => s.Id))
+        {
+            var pay = Math.Min(kalanOdeme, satis.KalanTutar);
+            if (pay <= 0) continue;
+            var odeme = Yaz(pay, "Ekstra sipariş tahsilatı");
+            odeme.SatisId = satis.Id;
+            odemeler.Add(odeme);
+            kalanOdeme -= pay;
+        }
+
+        _db.Odemeler.AddRange(odemeler);
         await _db.SaveChangesAsync();
-        return odeme;
+        await tx.CommitAsync();
+        return odemeler;
     }
 
     public async Task<Odeme> ManuelHareketKaydetAsync(decimal tutar, OdemeTipi tip, string aciklama, int? kullaniciId, bool kasaCikisi = false)

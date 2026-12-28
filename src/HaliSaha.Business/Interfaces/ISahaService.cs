@@ -9,4 +9,5 @@ public interface ISahaService
     Task<Saha> EkleAsync(Saha saha);
     Task GuncelleAsync(Saha saha);
     Task PasifYapAsync(int id);
+    Task CalismaSaatleriniGuncelleAsync(TimeSpan acilis, TimeSpan kapanis);
 }

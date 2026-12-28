@@ -5,6 +5,9 @@ public class SaatSlotu
     public TimeSpan Baslangic { get; set; }
     public TimeSpan Bitis { get; set; }
     public bool Dolu { get; set; }
+    /// <summary>Başlangıç saati geçmiş.</summary>
+    public bool Gecti { get; set; }
+    public bool Musait => !Dolu && !Gecti;
     public string? MusteriAdi { get; set; }
 
     public override string ToString() =>

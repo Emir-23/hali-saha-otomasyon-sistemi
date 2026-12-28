@@ -10,5 +10,7 @@ public interface IRezervasyonService
     Task<Rezervasyon?> GetirAsync(int id);
     Task<Rezervasyon> OlusturAsync(Rezervasyon rezervasyon, bool yogunSaatFiyati = false);
     Task DurumGuncelleAsync(int id, RezervasyonDurumu durum);
+    /// <summary>Müşterinin kendi, henüz başlamamış rezervasyonunu iptal etmesi.</summary>
+    Task MusteriIptalEtAsync(int id, int musteriId);
     Task<bool> CakismaVarMiAsync(int sahaId, DateTime tarih, TimeSpan baslangic, TimeSpan bitis, int? haricId = null);
 }

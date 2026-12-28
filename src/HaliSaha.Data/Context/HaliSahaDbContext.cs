@@ -41,11 +41,15 @@ public class HaliSahaDbContext : DbContext
             e.Property(x => x.AdSoyad).HasMaxLength(100).IsRequired();
             e.Property(x => x.Telefon).HasMaxLength(20).IsRequired();
             e.Property(x => x.Email).HasMaxLength(100);
+            e.Property(x => x.TakimAdi).HasMaxLength(120);
+            e.Property(x => x.SifreHash).HasMaxLength(128);
         });
 
         modelBuilder.Entity<Rezervasyon>(e =>
         {
             e.Property(x => x.Tutar).HasPrecision(18, 2);
+            e.Ignore(x => x.EkstraKalan);
+            e.Ignore(x => x.KalanTutar);
             e.HasOne(x => x.Saha).WithMany(x => x.Rezervasyonlar).HasForeignKey(x => x.SahaId);
             e.HasOne(x => x.Musteri).WithMany(x => x.Rezervasyonlar).HasForeignKey(x => x.MusteriId);
             e.HasOne(x => x.OlusturanKullanici).WithMany().HasForeignKey(x => x.OlusturanKullaniciId)
@@ -63,6 +67,7 @@ public class HaliSahaDbContext : DbContext
         modelBuilder.Entity<Satis>(e =>
         {
             e.Property(x => x.ToplamTutar).HasPrecision(18, 2);
+            e.Ignore(x => x.KalanTutar);
             e.HasOne(x => x.Musteri).WithMany(x => x.Satislar).HasForeignKey(x => x.MusteriId)
                 .OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Rezervasyon).WithMany(x => x.Satislar).HasForeignKey(x => x.RezervasyonId)

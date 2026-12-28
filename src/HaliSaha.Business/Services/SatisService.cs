@@ -16,6 +16,8 @@ public class SatisService : ISatisService
     public Task<List<Satis>> ListeleAsync(DateTime? baslangic = null, DateTime? bitis = null)
     {
         var q = _db.Satislar
+            .AsNoTracking()
+            .Where(x => x.Aktif)
             .Include(x => x.Musteri)
             .Include(x => x.Detaylar).ThenInclude(d => d.Urun)
             .AsQueryable();
@@ -29,11 +31,12 @@ public class SatisService : ISatisService
     }
 
     public async Task<Satis> SatisYapAsync(int? musteriId, int? rezervasyonId, int? kullaniciId,
-        List<(int UrunId, int Adet)> kalemler, OdemeTipi odemeTipi)
+        List<(int UrunId, int Adet)> kalemler, OdemeTipi? odemeTipi)
     {
         if (kalemler is null || kalemler.Count == 0)
             throw new BusinessException("En az bir ürün seçilmelidir.");
 
+        _db.ChangeTracker.Clear();
         await using var tx = await _db.Database.BeginTransactionAsync();
         try
         {
@@ -46,12 +49,16 @@ public class SatisService : ISatisService
             };
 
             decimal toplam = 0;
-            foreach (var (urunId, adet) in kalemler)
+            foreach (var (urunId, adet) in kalemler.OrderBy(x => x.UrunId))
             {
                 if (adet <= 0)
                     throw new BusinessException("Adet 0'dan büyük olmalıdır.");
 
-                var urun = await _db.Urunler.FirstOrDefaultAsync(x => x.Id == urunId && x.Aktif)
+                // Satır kilidi: eşzamanlı satışlar aynı stoğu iki kez düşemez.
+                var urun = (await _db.Urunler
+                        .FromSqlInterpolated($"SELECT * FROM `Urunler` WHERE `Id` = {urunId} FOR UPDATE")
+                        .ToListAsync())
+                    .FirstOrDefault(x => x.Aktif)
                     ?? throw new BusinessException($"Ürün bulunamadı (Id={urunId}).");
 
                 if (urun.StokAdedi < adet)
@@ -69,13 +76,16 @@ public class SatisService : ISatisService
             }
 
             satis.ToplamTutar = toplam;
-            satis.Odemeler.Add(new Odeme
+            if (odemeTipi is { } tip)
             {
-                Tutar = toplam,
-                OdemeTipi = odemeTipi,
-                AlanKullaniciId = kullaniciId,
-                Aciklama = "Ürün satışı"
-            });
+                satis.Odemeler.Add(new Odeme
+                {
+                    Tutar = toplam,
+                    OdemeTipi = tip,
+                    AlanKullaniciId = kullaniciId,
+                    Aciklama = "Ürün satışı"
+                });
+            }
 
             _db.Satislar.Add(satis);
             await _db.SaveChangesAsync();

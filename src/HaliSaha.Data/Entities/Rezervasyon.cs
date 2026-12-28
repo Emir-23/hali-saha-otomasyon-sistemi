@@ -23,6 +23,12 @@ public class Rezervasyon : BaseEntity
     public ICollection<Odeme> Odemeler { get; set; } = new List<Odeme>();
     public ICollection<Satis> Satislar { get; set; } = new List<Satis>();
 
+    /// <summary>Rezervasyona bağlı, ödenmemiş ekstra siparişlerin tutarı.</summary>
+    public decimal EkstraKalan => Satislar.Where(s => s.Aktif).Sum(s => s.KalanTutar);
+
+    /// <summary>Saha ücreti ve ekstralar dahil kalan borç. Odemeler ve Satislar yüklenmiş olmalıdır.</summary>
+    public decimal KalanTutar => Math.Max(0, Tutar - Odemeler.Sum(o => o.Tutar)) + EkstraKalan;
+
     public DateTime BaslangicDateTime => Tarih.Date + BaslangicSaati;
     public DateTime BitisDateTime => Tarih.Date + BitisSaati;
 }

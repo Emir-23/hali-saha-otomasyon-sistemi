@@ -16,4 +16,7 @@ public class Satis : BaseEntity
 
     public ICollection<SatisDetay> Detaylar { get; set; } = new List<SatisDetay>();
     public ICollection<Odeme> Odemeler { get; set; } = new List<Odeme>();
+
+    /// <summary>Tahsil edilmemiş tutar. Odemeler yüklenmiş olmalıdır.</summary>
+    public decimal KalanTutar => Math.Max(0, ToplamTutar - Odemeler.Sum(o => o.Tutar));
 }

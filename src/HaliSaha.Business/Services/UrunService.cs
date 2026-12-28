@@ -14,6 +14,7 @@ public class UrunService : IUrunService
 
     public Task<List<Urun>> ListeleAsync(bool sadeceAktif = true) =>
         _db.Urunler
+            .AsNoTracking()
             .Where(x => !sadeceAktif || x.Aktif)
             .OrderBy(x => x.Ad)
             .ToListAsync();
@@ -45,6 +46,7 @@ public class UrunService : IUrunService
 
     public Task<List<Urun>> KritikStokListeleAsync() =>
         _db.Urunler
+            .AsNoTracking()
             .Where(x => x.Aktif && x.StokAdedi <= x.KritikStok)
             .OrderBy(x => x.StokAdedi)
             .ToListAsync();

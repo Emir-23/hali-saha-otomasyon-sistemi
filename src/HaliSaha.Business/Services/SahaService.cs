@@ -14,6 +14,7 @@ public class SahaService : ISahaService
 
     public Task<List<Saha>> ListeleAsync(bool sadeceAktif = true) =>
         _db.Sahalar
+            .AsNoTracking()
             .Where(x => !sadeceAktif || x.Aktif)
             .OrderBy(x => x.Ad)
             .ToListAsync();
@@ -40,6 +41,18 @@ public class SahaService : ISahaService
     {
         var saha = await GetirAsync(id) ?? throw new BusinessException("Saha bulunamadı.");
         saha.Aktif = false;
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task CalismaSaatleriniGuncelleAsync(TimeSpan acilis, TimeSpan kapanis)
+    {
+        var sahalar = await _db.Sahalar.Where(x => x.Aktif).ToListAsync();
+        foreach (var saha in sahalar)
+        {
+            saha.AcilisSaati = acilis;
+            saha.KapanisSaati = kapanis;
+            Validate(saha);
+        }
         await _db.SaveChangesAsync();
     }
 

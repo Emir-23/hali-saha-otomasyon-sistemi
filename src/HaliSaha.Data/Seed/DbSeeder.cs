@@ -1,8 +1,7 @@
-using System.Security.Cryptography;
-using System.Text;
 using HaliSaha.Data.Context;
 using HaliSaha.Data.Entities;
 using HaliSaha.Data.Enums;
+using HaliSaha.Data.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace HaliSaha.Data.Seed;
@@ -22,23 +21,23 @@ public static class DbSeeder
                     KullaniciAdi = "admin",
                     AdSoyad = "Sistem Yöneticisi",
                     Rol = KullaniciRol.Admin,
-                    SifreHash = HashPassword("admin123")
+                    SifreHash = SifreHasher.Hashle("admin123")
                 },
                 new Kullanici
                 {
                     KullaniciAdi = "gorevli",
                     AdSoyad = "Saha Görevlisi",
                     Rol = KullaniciRol.Gorevli,
-                    SifreHash = HashPassword("gorevli123")
+                    SifreHash = SifreHasher.Hashle("gorevli123")
                 });
         }
 
         if (!await db.Sahalar.AnyAsync())
         {
             db.Sahalar.AddRange(
-                new Saha { Ad = "Saha 1", Aciklama = "Kapalı halı saha", SaatlikUcret = 500 },
-                new Saha { Ad = "Saha 2", Aciklama = "Açık alan", SaatlikUcret = 400 },
-                new Saha { Ad = "Saha 3", Aciklama = "VIP saha", SaatlikUcret = 650 });
+                new Saha { Ad = "Saha 1 (Ana)", Aciklama = "7v7 • FIFA standart sentetik çim • LED aydınlatma", SaatlikUcret = 1600 },
+                new Saha { Ad = "Saha 2 (Kuzey)", Aciklama = "6v6 • Kapalı tavan • Tribün ve skorboard", SaatlikUcret = 1450 },
+                new Saha { Ad = "Saha 3 (VIP)", Aciklama = "7v7 • Özel soyunma odası • Maç kayıt kamerası", SaatlikUcret = 1850 });
         }
 
         if (!await db.Urunler.AnyAsync())
@@ -54,7 +53,7 @@ public static class DbSeeder
 
         if (!await db.Musteriler.AnyAsync())
         {
-            var musteriSifre = HashPassword("123456");
+            var musteriSifre = SifreHasher.Hashle("123456");
             db.Musteriler.AddRange(
                 new Musteri
                 {
@@ -90,36 +89,12 @@ public static class DbSeeder
 
         await db.SaveChangesAsync();
 
-        // Mevcut müşterilere portal şifresi yoksa ata
-        foreach (var m in await db.Musteriler.Where(x => x.SifreHash == null || x.SifreHash == "").ToListAsync())
-        {
-            m.SifreHash = HashPassword("123456");
-            if (m.AdSoyad == "Ahmet Yılmaz" && string.IsNullOrEmpty(m.TakimAdi))
-                m.TakimAdi = "Yıldızlar FC";
-        }
-
-        if (!await db.Musteriler.AnyAsync(x => x.Telefon.Contains("418")))
-        {
-            db.Musteriler.Add(new Musteri
-            {
-                AdSoyad = "Burak Yılmaz",
-                Telefon = "0532 418 92 10",
-                Email = "burak.yilmaz@ornek.com",
-                TakimAdi = "Yıldızlar FC",
-                SifreHash = HashPassword("123456"),
-                SmsHatirlatma = true,
-                BosSahaBildirim = true
-            });
-        }
-
-        await db.SaveChangesAsync();
-
         if (!await db.Rezervasyonlar.AnyAsync())
         {
-            var saha1 = await db.Sahalar.FirstAsync(x => x.Ad == "Saha 1");
-            var saha2 = await db.Sahalar.FirstAsync(x => x.Ad == "Saha 2");
-            var musteri1 = await db.Musteriler.FirstAsync();
-            var musteri2 = await db.Musteriler.Skip(1).FirstAsync();
+            var saha1 = await db.Sahalar.OrderBy(x => x.Id).FirstAsync();
+            var saha2 = await db.Sahalar.OrderBy(x => x.Id).Skip(1).FirstAsync();
+            var musteri1 = await db.Musteriler.OrderBy(x => x.Id).FirstAsync();
+            var musteri2 = await db.Musteriler.OrderBy(x => x.Id).Skip(1).FirstAsync();
             var bugun = DateTime.Today;
 
             db.Rezervasyonlar.AddRange(
@@ -156,12 +131,6 @@ public static class DbSeeder
 
             await db.SaveChangesAsync();
         }
-    }
-
-    public static string HashPassword(string password)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(password));
-        return Convert.ToHexString(bytes);
     }
 
     private static async Task SchemaYamaAsync(HaliSahaDbContext db)

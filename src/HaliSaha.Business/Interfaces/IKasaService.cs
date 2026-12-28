@@ -6,7 +6,7 @@ namespace HaliSaha.Business.Interfaces;
 public interface IKasaService
 {
     Task<List<Odeme>> ListeleAsync(DateTime? baslangic = null, DateTime? bitis = null);
-    Task<Odeme> RezervasyonOdemesiAlAsync(int rezervasyonId, decimal tutar, OdemeTipi tip, int? kullaniciId, string? aciklama = null);
+    Task<List<Odeme>> RezervasyonOdemesiAlAsync(int rezervasyonId, decimal tutar, OdemeTipi tip, int? kullaniciId, string? aciklama = null);
     Task<Odeme> ManuelHareketKaydetAsync(decimal tutar, OdemeTipi tip, string aciklama, int? kullaniciId, bool kasaCikisi = false);
     Task<KasaOzeti> GunlukOzetAsync(DateTime tarih);
 }

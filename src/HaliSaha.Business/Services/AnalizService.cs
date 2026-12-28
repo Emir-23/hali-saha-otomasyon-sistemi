@@ -2,6 +2,7 @@ using System.Text;
 using HaliSaha.Business.Interfaces;
 using HaliSaha.Business.Models;
 using HaliSaha.Data.Context;
+using HaliSaha.Data.Entities;
 using HaliSaha.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,13 +21,21 @@ public class AnalizService : IAnalizService
 
     public async Task<SahaDolulukOzeti> GunlukDolulukAsync(int sahaId, DateTime tarih)
     {
-        var saha = await _db.Sahalar.FirstAsync(x => x.Id == sahaId);
-        var rezervasyonlar = await _db.Rezervasyonlar
+        var saha = await _db.Sahalar.AsNoTracking().FirstAsync(x => x.Id == sahaId);
+        var rezervasyonlar = await AktifRezervasyonlarAsync(tarih, tarih);
+        return DolulukHesapla(saha, tarih, rezervasyonlar);
+    }
+
+    private Task<List<Rezervasyon>> AktifRezervasyonlarAsync(DateTime baslangic, DateTime bitis) =>
+        _db.Rezervasyonlar.AsNoTracking()
             .Include(x => x.Musteri)
-            .Where(x => x.SahaId == sahaId &&
-                        x.Tarih.Date == tarih.Date &&
+            .Where(x => x.Tarih.Date >= baslangic.Date && x.Tarih.Date <= bitis.Date &&
                         x.Durum != RezervasyonDurumu.Iptal)
             .ToListAsync();
+
+    private static SahaDolulukOzeti DolulukHesapla(Saha saha, DateTime tarih, IEnumerable<Rezervasyon> tumu)
+    {
+        var rezervasyonlar = tumu.Where(x => x.SahaId == saha.Id && x.Tarih.Date == tarih.Date).ToList();
 
         var ozet = new SahaDolulukOzeti
         {
@@ -48,6 +57,7 @@ public class AnalizService : IAnalizService
                 Baslangic = saat,
                 Bitis = bitis,
                 Dolu = bulunan is not null,
+                Gecti = tarih.Date + saat <= DateTime.Now,
                 MusteriAdi = bulunan?.Musteri?.AdSoyad
             };
 
@@ -66,11 +76,9 @@ public class AnalizService : IAnalizService
 
     public async Task<List<SahaDolulukOzeti>> TumSahalarGunlukAsync(DateTime tarih)
     {
-        var sahalar = await _db.Sahalar.Where(x => x.Aktif).OrderBy(x => x.Ad).ToListAsync();
-        var liste = new List<SahaDolulukOzeti>();
-        foreach (var saha in sahalar)
-            liste.Add(await GunlukDolulukAsync(saha.Id, tarih));
-        return liste;
+        var sahalar = await _db.Sahalar.AsNoTracking().Where(x => x.Aktif).OrderBy(x => x.Ad).ToListAsync();
+        var rezervasyonlar = await AktifRezervasyonlarAsync(tarih, tarih);
+        return sahalar.Select(s => DolulukHesapla(s, tarih, rezervasyonlar)).ToList();
     }
 
     public async Task<DonemAnalizOzeti> DonemOzetiAsync(DateTime baslangic, DateTime bitis)
@@ -79,13 +87,15 @@ public class AnalizService : IAnalizService
         bitis = bitis.Date;
 
         var rezervasyonlar = await _db.Rezervasyonlar
-            .Include(x => x.Saha)
+            .AsNoTracking()
+            .Include(x => x.Musteri)
             .Where(x => x.Tarih.Date >= baslangic && x.Tarih.Date <= bitis)
             .ToListAsync();
 
         var satislar = await _db.Satislar
+            .AsNoTracking()
             .Include(x => x.Detaylar).ThenInclude(d => d.Urun)
-            .Where(x => x.SatisTarihi.Date >= baslangic && x.SatisTarihi.Date <= bitis)
+            .Where(x => x.Aktif && x.SatisTarihi.Date >= baslangic && x.SatisTarihi.Date <= bitis)
             .ToListAsync();
 
         var aktifRez = rezervasyonlar.Where(x => x.Durum != RezervasyonDurumu.Iptal).ToList();
@@ -101,14 +111,12 @@ public class AnalizService : IAnalizService
         };
 
         var gunSayisi = Math.Max(1, (bitis - baslangic).Days + 1);
-        var ornekTarih = baslangic;
-        // Dönem boyunca her saha için ortalama doluluk (örnek: her gün toplanır)
-        var sahaIds = await _db.Sahalar.Where(x => x.Aktif).Select(x => x.Id).ToListAsync();
-        foreach (var sahaId in sahaIds)
+        var sahalar = await _db.Sahalar.AsNoTracking().Where(x => x.Aktif).OrderBy(x => x.Ad).ToListAsync();
+        foreach (var saha in sahalar)
         {
-            var gunlukler = new List<SahaDolulukOzeti>();
-            for (var i = 0; i < gunSayisi && i < 14; i++) // performans: max 14 gün detay
-                gunlukler.Add(await GunlukDolulukAsync(sahaId, ornekTarih.AddDays(i)));
+            var gunlukler = Enumerable.Range(0, gunSayisi)
+                .Select(i => DolulukHesapla(saha, baslangic.AddDays(i), aktifRez))
+                .ToList();
 
             var temsil = gunlukler.First();
             temsil.ToplamSlot = gunlukler.Sum(x => x.ToplamSlot);
@@ -121,15 +129,23 @@ public class AnalizService : IAnalizService
             ozet.SahaOzetleri.Add(temsil);
         }
 
-        var saatGrup = aktifRez
-            .GroupBy(x => x.BaslangicSaati.Hours)
-            .Select(g => new { Saat = g.Key, Adet = g.Count() })
-            .OrderByDescending(x => x.Adet)
+        // Hiç rezervasyon almamış açık saatler de sayılır; yoksa en boş saatler listede görünmez.
+        var saatler = ozet.SahaOzetleri
+            .SelectMany(x => x.Slotlar.Select(slot => slot.Baslangic))
+            .Distinct()
+            .Select(saat => new
+            {
+                Saat = saat,
+                Adet = aktifRez.Count(r => r.BaslangicSaati < saat.Add(TimeSpan.FromHours(1)) && r.BitisSaati > saat)
+            })
             .ToList();
 
-        ozet.EnDoluSaatler = saatGrup.Take(3).Select(x => $"{x.Saat:00}:00 ({x.Adet} rezervasyon)").ToList();
-        ozet.EnBosSaatler = saatGrup.OrderBy(x => x.Adet).Take(3)
-            .Select(x => $"{x.Saat:00}:00 ({x.Adet} rezervasyon)").ToList();
+        ozet.EnDoluSaatler = saatler.Where(x => x.Adet > 0)
+            .OrderByDescending(x => x.Adet).ThenBy(x => x.Saat).Take(3)
+            .Select(x => $"{x.Saat:hh\\:mm} ({x.Adet} rezervasyon)").ToList();
+        ozet.EnBosSaatler = saatler
+            .OrderBy(x => x.Adet).ThenBy(x => x.Saat).Take(3)
+            .Select(x => $"{x.Saat:hh\\:mm} ({x.Adet} rezervasyon)").ToList();
 
         ozet.CokSatanUrunler = satislar
             .SelectMany(x => x.Detaylar)
