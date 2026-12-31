@@ -30,20 +30,24 @@ public class VeritabaniFixture : IAsyncLifetime
         return new MySqlConnectionStringBuilder(baglanti) { Database = "halisaha_test" }.ConnectionString;
     }
 
-    public HaliSahaDbContext Yeni() => new(new DbContextOptionsBuilder<HaliSahaDbContext>()
-        .UseMySql(Baglanti, new MySqlServerVersion(new Version(8, 0, 36)))
-        .Options);
+    /// <param name="isletmeId">Halı saha sahibinin oturumu. null: süper admin veya müşteri.</param>
+    public HaliSahaDbContext Yeni(int? isletmeId = 1, string veritabani = "halisaha_test") => new(new DbContextOptionsBuilder<HaliSahaDbContext>()
+        .UseMySql(new MySqlConnectionStringBuilder(Baglanti) { Database = veritabani }.ConnectionString,
+            new MySqlServerVersion(new Version(8, 0, 36)))
+        .Options, new Baglam(isletmeId));
+
+    private sealed record Baglam(int? IsletmeId) : IIsletmeBaglami;
 
     public async Task InitializeAsync()
     {
-        await using var db = Yeni();
+        await using var db = Yeni(isletmeId: null);
         await db.Database.EnsureDeletedAsync();
         await DbSeeder.SeedAsync(db);
     }
 
     public async Task DisposeAsync()
     {
-        await using var db = Yeni();
+        await using var db = Yeni(isletmeId: null);
         await db.Database.EnsureDeletedAsync();
     }
 }
