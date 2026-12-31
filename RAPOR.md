@@ -4,6 +4,10 @@
 |---|---|
 | **Üniversite** | Fırat Üniversitesi, Teknoloji Fakültesi, Yazılım Mühendisliği Bölümü |
 | **Ders** | Nesne Tabanlı Programlama — Dönem Projesi |
+| **Yazarı** | Muhammed Emir Demirtaş |
+| **Öğrenci No** | 240541052 |
+| **Öğretim Üyesi** | Dr. Öğr. Üyesi Cem Baydoğan |
+| **Araştırma Görevlisi** | Arş. Gör. Beyzanur Durmuş |
 | **Teslim Tarihi** | 31.12.2026 |
 
 ## Özet
