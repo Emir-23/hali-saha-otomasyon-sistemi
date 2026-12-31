@@ -9,13 +9,13 @@ public static class VeritabaniYedekleyici
 {
     private const string VarsayilanYol = @"C:\xampp\mysql\bin\mysqldump.exe";
 
-    public static async Task<string> YedekAlAsync(string baglanti, string? mysqldumpYolu, string? klasor = null)
+    public static async Task<string> YedekAlAsync(string baglanti, string? mysqldumpYolu)
     {
         var exe = string.IsNullOrWhiteSpace(mysqldumpYolu) ? VarsayilanYol : mysqldumpYolu;
         if (!File.Exists(exe))
             throw new BusinessException($"mysqldump bulunamadı: {exe}\nYolu ayar dosyasında Yedek:MysqldumpYolu ile belirtin.");
 
-        klasor ??= Path.Combine(
+        var klasor = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaliSaha Yedekleri");
         Directory.CreateDirectory(klasor);
         var hedef = Path.Combine(klasor, $"halisaha-{DateTime.Now:yyyyMMdd-HHmmss}.sql");

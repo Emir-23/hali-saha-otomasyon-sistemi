@@ -1,253 +1,114 @@
-using DevExpress.XtraEditors;
-using DevExpress.XtraGrid;
-using DevExpress.XtraGrid.Views.Grid;
 using HaliSaha.Business.Interfaces;
+using HaliSaha.Data.Entities;
 using HaliSaha.Data.Enums;
+using HaliSaha.UI.Controls;
 using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
 
 namespace HaliSaha.UI.Forms;
 
-public class DashboardForm : XtraForm
+/// <summary>Halı saha sahibinin ana sayfası: günün rakamları, sahaların bugünkü saatleri, önümüzdeki maçlar, bekleyen ödemeler, kasa ve stok uyarısı.</summary>
+public class DashboardForm : SayfaForm
 {
     private readonly IRezervasyonService _rezervasyonService;
-    private readonly IAnalizService _analizService;
     private readonly IKasaService _kasaService;
     private readonly IUrunService _urunService;
-    private readonly LabelControl _lblHosgeldin = new();
-    private readonly LabelControl _lblTarih = new();
-    private readonly LabelControl _kpiRez = new();
-    private readonly LabelControl _kpiKasa = new();
-    private readonly LabelControl _kpiStok = new();
-    private readonly LabelControl _kpiDoluluk = new();
-    private readonly LabelControl _dikkat1 = new();
-    private readonly LabelControl _dikkat2 = new();
-    private readonly GridControl _grid;
-    private readonly GridView _view;
+    private readonly ISahaService _sahaService;
 
-    public DashboardForm(
-        IRezervasyonService rezervasyonService,
-        IAnalizService analizService,
-        IKasaService kasaService,
-        IUrunService urunService)
+    private readonly GunSeridi _serit = new();
+    private readonly Kart _seritKart, _stokKart = new();
+    private readonly BilgiKarti _kasa, _bos, _hafta7, _borc;
+    private readonly SiradakiMaclar _siradaki;
+    private readonly OdemeListesi _borclular;
+    private readonly HaftaCubuklari _hafta = new();
+    private readonly MaddeListesi _stok = new();
+    private readonly TableLayoutPanel _duzen;
+
+    public DashboardForm(IRezervasyonService rezervasyonService, IKasaService kasaService, IUrunService urunService, ISahaService sahaService)
     {
         _rezervasyonService = rezervasyonService;
-        _analizService = analizService;
         _kasaService = kasaService;
         _urunService = urunService;
+        _sahaService = sahaService;
 
-        Text = "Gösterge Paneli";
-        FormBorderStyle = FormBorderStyle.None;
-        NightPitchTheme.ApplyDarkForm(this);
+        _kasa = new BilgiKarti("Bugün kasaya giren", Simge.Lira, () => Git("kasa"), vurgulu: true);
+        _bos = new BilgiKarti("Bugün boş saat", Simge.Saat, () => Git("rezervasyon"));
+        _hafta7 = new BilgiKarti("Önümüzdeki 7 gün", Simge.Takvim, () => Git("rezervasyon"));
+        _borc = new BilgiKarti("Ödeme bekleyen", Simge.Kasa, () => Git("kasa"));
+        _siradaki = new SiradakiMaclar(r => Git("rezervasyon", r.Id));
+        _borclular = new OdemeListesi(r => Git("kasa", r.Id));
+        var ipucu = UiChrome.Yazi("Boş saate tıklayınca yeni rezervasyon açılır", 10f, Tema.OnCardMuted);
+        ipucu.Width = TextRenderer.MeasureText(ipucu.Text, ipucu.Font).Width + 8.Px();
+        ipucu.TextAlign = ContentAlignment.MiddleRight;
+        _seritKart = new Kart("Bugünün Saatleri", ipucu);
+        _seritKart.Controls.Add(_serit);
+        _serit.BringToFront();
+        _serit.BosSecildi += (saha, saat) => Git("rezervasyon", (saha.Id, saat));
+        _serit.DoluSecildi += r => Git("rezervasyon", r.Id);
+        _stokKart.Padding = new Padding(28.Px(), 8.Px(), 28.Px(), 12.Px());
+        _stokKart.Controls.Add(_stok);
 
-        (_grid, _view) = DxGrid.Olustur();
-        NightPitchTheme.StyleCardGrid(_grid, _view);
-
-        BuildUi();
-        Load += async (_, _) => await YukleAsync();
+        _duzen = UiChrome.Alt(14,
+            (146, UiChrome.Yan(14, (0, _kasa), (0, _bos), (0, _hafta7), (0, _borc))),
+            (300, _seritKart),
+            (0, UiChrome.Yan(14, (0, Bolum("Sıradaki Maçlar", _siradaki)), (0, Bolum("Ödeme Bekleyenler", _borclular)), (0, Bolum("Son 7 Günde Kasaya Giren", _hafta)))),
+            (90, _stokKart));
+        UiChrome.SatirGizle(_duzen, 3);
+        Controls.Add(_duzen);
+        EnAzBoy(800);
+        Load += async (_, _) => await Calistir(YukleAsync);
     }
 
-    private void BuildUi()
+    private static Kart Bolum(string baslik, Control icerik)
     {
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = NightPitchTheme.Surface,
-            Padding = new Padding(24),
-            ColumnCount = 1,
-            RowCount = 5
-        };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        _lblHosgeldin.Text = $"Hoş Geldiniz, {Oturum.AktifKullanici?.AdSoyad}";
-        _lblHosgeldin.Appearance.Font = NightPitchTheme.FontDisplay(22f);
-        _lblHosgeldin.Appearance.ForeColor = NightPitchTheme.OnSurface;
-        _lblHosgeldin.Appearance.Options.UseFont = true;
-        _lblHosgeldin.Appearance.Options.UseForeColor = true;
-        _lblHosgeldin.Dock = DockStyle.Fill;
-        _lblHosgeldin.AutoSizeMode = LabelAutoSizeMode.None;
-
-        _lblTarih.Text = DateTime.Now.ToString("dd MMMM yyyy, dddd' — Operasyon özeti'", new System.Globalization.CultureInfo("tr-TR"));
-        _lblTarih.Appearance.ForeColor = NightPitchTheme.OnSurfaceMuted;
-        _lblTarih.Appearance.Font = NightPitchTheme.FontBody(10f);
-        _lblTarih.Appearance.Options.UseForeColor = true;
-        _lblTarih.Appearance.Options.UseFont = true;
-        _lblTarih.Dock = DockStyle.Fill;
-        _lblTarih.AutoSizeMode = LabelAutoSizeMode.None;
-
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-        actions.Controls.Add(MakeAccent("＋  Yeni Rezervasyon", () => ParentNavigate("rezervasyon")));
-        actions.Controls.Add(MakeGhost("Ürün Satışı", () => ParentNavigate("satis")));
-        actions.Controls.Add(MakeGhost("Kasa", () => ParentNavigate("kasa")));
-        actions.Controls.Add(MakeGhost("Saha Yönetimi", () => ParentNavigate("saha")));
-        actions.Controls.Add(MakeGhost("AI Analiz", () => ParentNavigate("ai")));
-        actions.Controls.Add(MakeGhost("Raporlar", () => ParentNavigate("rapor")));
-        actions.Controls.Add(MakeGhost("Yenile", () => _ = YukleAsync()));
-
-        var kpis = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1 };
-        for (var i = 0; i < 4; i++)
-            kpis.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-        kpis.Controls.Add(MakeKpiCard("Bugünkü Rezervasyon", _kpiRez), 0, 0);
-        kpis.Controls.Add(MakeKpiCard("Günlük Kasa", _kpiKasa), 1, 0);
-        kpis.Controls.Add(MakeKpiCard("Kritik Stok", _kpiStok), 2, 0);
-        kpis.Controls.Add(MakeKpiCard("Ortalama Doluluk", _kpiDoluluk), 3, 0);
-
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72));
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
-
-        var tableCard = NightPitchTheme.CreateCardPanel();
-        tableCard.Dock = DockStyle.Fill;
-        tableCard.Margin = new Padding(0, 0, 12, 0);
-        var tableTitle = new Label
-        {
-            Text = "Bugünkü Rezervasyonlar",
-            Font = NightPitchTheme.FontHeadline(12f),
-            ForeColor = NightPitchTheme.OnCard,
-            BackColor = NightPitchTheme.SurfaceCard,
-            Dock = DockStyle.Top,
-            Height = 44,
-            Padding = new Padding(16, 12, 0, 0)
-        };
-        _grid.Dock = DockStyle.Fill;
-        tableCard.Controls.Add(_grid);
-        tableCard.Controls.Add(tableTitle);
-
-        var dikkat = new Panel { Dock = DockStyle.Fill, BackColor = NightPitchTheme.SurfacePanel, Padding = new Padding(16) };
-        var dikkatTitle = new Label
-        {
-            Text = "Dikkat",
-            Font = NightPitchTheme.FontHeadline(12f),
-            ForeColor = NightPitchTheme.OnSurface,
-            Dock = DockStyle.Top,
-            Height = 36
-        };
-        StyleDikkat(_dikkat1);
-        StyleDikkat(_dikkat2);
-        _dikkat1.Dock = DockStyle.Top;
-        _dikkat1.Height = 96;
-        _dikkat2.Dock = DockStyle.Top;
-        _dikkat2.Height = 96;
-        dikkat.Controls.Add(_dikkat2);
-        dikkat.Controls.Add(_dikkat1);
-        dikkat.Controls.Add(dikkatTitle);
-
-        bottom.Controls.Add(tableCard, 0, 0);
-        bottom.Controls.Add(dikkat, 1, 0);
-
-        root.Controls.Add(_lblHosgeldin, 0, 0);
-        root.Controls.Add(_lblTarih, 0, 1);
-        root.Controls.Add(actions, 0, 2);
-        root.Controls.Add(kpis, 0, 3);
-        root.Controls.Add(bottom, 0, 4);
-        Controls.Add(root);
-    }
-
-    private static void StyleDikkat(LabelControl lbl)
-    {
-        lbl.AutoSizeMode = LabelAutoSizeMode.None;
-        lbl.Appearance.BackColor = NightPitchTheme.SurfacePanelElevated;
-        lbl.Appearance.ForeColor = NightPitchTheme.OnSurface;
-        lbl.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
-        lbl.Appearance.Options.UseBackColor = true;
-        lbl.Appearance.Options.UseForeColor = true;
-        lbl.Padding = new Padding(10);
-        lbl.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.Simple;
-        lbl.Margin = new Padding(0, 0, 0, 12);
-    }
-
-    private Panel MakeKpiCard(string title, LabelControl valueLabel)
-    {
-        var card = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 0, 12, 0),
-            BackColor = NightPitchTheme.SurfaceCard,
-            Padding = new Padding(16)
-        };
-        var t = new Label
-        {
-            Text = title,
-            Font = NightPitchTheme.FontLabel(9f),
-            ForeColor = NightPitchTheme.OnCardMuted,
-            AutoSize = true,
-            Location = new Point(16, 14)
-        };
-        valueLabel.Appearance.Font = NightPitchTheme.FontDisplay(18f);
-        valueLabel.Appearance.ForeColor = NightPitchTheme.OnCard;
-        valueLabel.Appearance.Options.UseFont = true;
-        valueLabel.Appearance.Options.UseForeColor = true;
-        valueLabel.Location = new Point(16, 48);
-        valueLabel.Text = "—";
-        card.Controls.Add(t);
-        card.Controls.Add(valueLabel);
-        return card;
-    }
-
-    private SimpleButton MakeAccent(string text, Action onClick)
-    {
-        var b = new SimpleButton { Text = text, Size = new Size(180, 52), Margin = new Padding(0, 0, 8, 0) };
-        NightPitchTheme.StyleAccentButton(b);
-        b.Click += (_, _) => onClick();
-        return b;
-    }
-
-    private SimpleButton MakeGhost(string text, Action onClick)
-    {
-        var b = new SimpleButton { Text = text, Size = new Size(130, 52), Margin = new Padding(0, 0, 8, 0) };
-        NightPitchTheme.StyleGhostButton(b);
-        b.Click += (_, _) => onClick();
-        return b;
-    }
-
-    private void ParentNavigate(string key)
-    {
-        Control? c = Parent;
-        while (c is not null && c is not MainForm)
-            c = c.Parent;
-        if (c is MainForm main)
-            main.Navigate(key);
+        var kart = new Kart(baslik);
+        kart.Controls.Add(icerik);
+        return kart;
     }
 
     private async Task YukleAsync()
     {
-        await UiHelpers.GuvenliCalistirAsync(async () =>
+        var sahalar = await _sahaService.ListeleAsync();
+        if (sahalar.Count == 0)
         {
-            var bugun = DateTime.Today;
-            var rezervasyonlar = await _rezervasyonService.ListeleAsync(bugun);
-            var aktif = rezervasyonlar.Where(x => x.Durum != RezervasyonDurumu.Iptal).ToList();
-            var kasa = await _kasaService.GunlukOzetAsync(bugun);
-            var kritik = await _urunService.KritikStokListeleAsync();
-            var doluluklar = await _analizService.TumSahalarGunlukAsync(bugun);
-            var ort = doluluklar.Count == 0 ? 0 : doluluklar.Average(x => x.DolulukYuzdesi);
+            Baslik("Hoş geldiniz", $"{Oturum.IsletmeAdi} açıldı, kuruluma başlayabilirsiniz");
+            IlkSahayiEklet();
+            return;
+        }
+        Ustte(UiChrome.Dugme("Yeni rezervasyon", DugmeTuru.Ana, () => Git("rezervasyon"), Simge.Arti));
 
-            _kpiRez.Text = $"{aktif.Count} Maç";
-            _kpiKasa.Text = $"{kasa.ToplamTahsilat:N0} ₺";
-            _kpiStok.Text = $"{kritik.Count} Ürün";
-            _kpiDoluluk.Text = $"%{ort:0.#}";
+        var bugun = DateTime.Today;
+        var maclar = (await _rezervasyonService.ListeleAsync(bugun)).Where(x => x.Durum != RezervasyonDurumu.Iptal).ToList();
+        var siradaki = maclar.Where(x => x.BaslangicDateTime > DateTime.Now).MinBy(x => x.BaslangicDateTime);
+        Baslik(maclar.Count == 0 ? "Bugün maç yok" : $"Bugün {maclar.Count} maç var",
+            bugun.ToString("d MMMM dddd", Metin.Tr) + (siradaki is null ? "" : $", sıradaki maç saat {Metin.Saat(siradaki.BaslangicSaati)}"));
 
-            DxGrid.Bind(_grid, aktif.Select(r => new
-            {
-                Saat = $"{r.BaslangicSaati:hh\\:mm} – {r.BitisSaati:hh\\:mm}",
-                Saha = r.Saha.Ad,
-                Musteri = r.Musteri.AdSoyad,
-                Telefon = r.Musteri.Telefon,
-                Tutar = $"{r.Tutar:N0} ₺",
-                Durum = r.Durum.ToString()
-            }).ToList());
+        _serit.Goster(sahalar, maclar);
+        var seritBoyu = _seritKart.CerceveBoyu + _serit.IcerikBoyu;
+        UiChrome.SatirBoyu(_duzen, 1, seritBoyu);
+        _bos.Goster($"{_serit.BosSaat}", sahalar.Count == 1 ? sahalar[0].Ad : $"{sahalar.Count} sahada toplam");
 
-            _dikkat1.Text = kritik.Count == 0
-                ? "Kritik Stok\nSorun yok — stok seviyeleri normal."
-                : $"Kritik Stok\n{string.Join(", ", kritik.Take(3).Select(x => $"{x.Ad} ({x.StokAdedi})"))}";
+        var gelecek = (await _rezervasyonService.AralikListeleAsync(bugun, bugun.AddDays(7)))
+            .Where(x => x.Durum != RezervasyonDurumu.Iptal && x.BitisDateTime > DateTime.Now).ToList();
+        _siradaki.Goster(gelecek);
+        _hafta7.Goster($"{gelecek.Count} maç", gelecek.Count == 0 ? "Henüz rezervasyon yok" : $"İlki {Metin.Gun(gelecek[0].Tarih).ToLower(Metin.Tr)} {Metin.Saat(gelecek[0].BaslangicSaati)}");
 
-            var bos = doluluklar.OrderBy(x => x.DolulukYuzdesi).FirstOrDefault();
-            _dikkat2.Text = bos is null
-                ? "Boş Saat Uyarısı\nSaha verisi yok."
-                : $"Boş Saat Uyarısı\n{bos.SahaAdi} doluluk %{bos.DolulukYuzdesi}. Boş slot: {bos.BosSlot}";
-        });
+        // Bugünün borçları üstte, ardından ödemesi unutulmuş eski maçlar.
+        List<Rezervasyon> borclular = (await _rezervasyonService.AralikListeleAsync(bugun.AddMonths(-2), bugun))
+            .Where(x => x.Durum != RezervasyonDurumu.Iptal && x.KalanTutar > 0)
+            .OrderByDescending(x => x.Tarih).ThenBy(x => x.BaslangicSaati).ToList();
+        _borc.Goster(Metin.Para(borclular.Sum(x => x.KalanTutar)), borclular.Count == 0 ? "Bütün ödemeler alındı" : $"{borclular.Count} maçın ödemesi eksik");
+        _borclular.Goster(borclular);
+
+        var odemeler = await _kasaService.ListeleAsync(bugun.AddDays(-6), bugun);
+        decimal Gelen(DateTime gun) => odemeler.Where(o => o.Tutar > 0 && o.OdemeTarihi.Date == gun).Sum(o => o.Tutar);
+        _kasa.Goster(Metin.Para(Gelen(bugun)), $"Son 7 günde {Metin.Para(odemeler.Where(o => o.Tutar > 0).Sum(o => o.Tutar))}");
+        _hafta.Goster(Enumerable.Range(-6, 7).Select(i => bugun.AddDays(i)).Select(g => (g == bugun ? "Bugün" : g.ToString("ddd", Metin.Tr), Gelen(g))));
+
+        var azalan = await _urunService.KritikStokListeleAsync();
+        EnAzBoy(146 + 14 + 14 + 300 + (azalan.Count > 0 ? 112 : 0), seritBoyu); // Saha sayısı arttıkça sayfa uzar, listeler ezilmez
+        if (azalan.Count == 0) return;
+        _stok.Goster([new("Stoku azalan ürünler", string.Join(", ", azalan.Take(6).Select(x => $"{x.Ad} ({x.StokAdedi})")), Simge.Kutu, RozetTuru.Sari, () => Git("urun"))]);
+        UiChrome.SatirGoster(_duzen, 3, 98.Px());
     }
 }

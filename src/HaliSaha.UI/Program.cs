@@ -1,7 +1,9 @@
 using HaliSaha.Business;
+using HaliSaha.Business.Interfaces;
 using HaliSaha.Data.Context;
 using HaliSaha.Data.Seed;
 using HaliSaha.UI.Forms;
+using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -14,8 +16,8 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
-        NightPitchTheme.ConfigureApplication();
-        ApplicationConfiguration.Initialize();
+        ApplicationConfiguration.Initialize(); // Ekran ölçeği temadan önce belirlenmeli
+        Tema.ConfigureApplication(SistemAyarlariStore.Yukle().Yogunluk == "Yoğun");
 
         var configuration = new ConfigurationBuilder()
             .SetBasePath(AppContext.BaseDirectory)
@@ -30,7 +32,7 @@ internal static class Program
         var conn = configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(conn))
         {
-            MessageBox.Show(
+            DevExpress.XtraEditors.XtraMessageBox.Show(
                 "Veritabanı bağlantı bilgisi tanımlı değil.\n\n" +
                 "appsettings.example.json dosyasını appsettings.Development.json adıyla kopyalayıp " +
                 "bağlantı bilgisini doldurun. Ayrıntı: README.md",
@@ -40,14 +42,24 @@ internal static class Program
             return;
         }
 
+        // Masaüstü simgesiyle açılınca MySQL'i ayrıca başlatmak gerekmesin.
+        using var mysql = MySqlSunucu.GerekirseBaslat(conn);
+
         // XAMPP genelde MariaDB/MySQL 8.x; AutoDetect için sunucunun ayakta olması gerekir.
         var serverVersion = new MySqlServerVersion(new Version(8, 0, 36));
         // WinForms: tek scope uzun yaşar; Scoped DbContext eşzamanlı sorguda çakışır.
         services.AddDbContext<HaliSahaDbContext>(options =>
             options.UseMySql(conn, serverVersion), ServiceLifetime.Transient);
 
+        services.AddSingleton<IIsletmeBaglami, OturumBaglami>();
+        services.AddSingleton<IMusteriBaglami, OturumBaglami>();
         services.AddHaliSahaBusiness();
         services.AddTransient<LoginForm>();
+        services.AddTransient<SuperAdminForm>();
+        services.AddTransient<GenelDurumForm>();
+        services.AddTransient<IsletmeForm>();
+        services.AddTransient<MusteriHesaplariForm>();
+        services.AddTransient<SistemAyarlariForm>();
         services.AddTransient<MainForm>();
         services.AddTransient<DashboardForm>();
         services.AddTransient<MusteriForm>();
@@ -57,15 +69,14 @@ internal static class Program
         services.AddTransient<SatisForm>();
         services.AddTransient<KasaForm>();
         services.AddTransient<RaporForm>();
-        services.AddTransient<AnalizForm>();
+        services.AddTransient<SahipSohbetForm>();
         services.AddTransient<AyarlarForm>();
-        services.AddTransient<PersonelDashboardForm>();
-        services.AddTransient<HizliRezervasyonForm>();
         services.AddTransient<MusteriShellForm>();
         services.AddTransient<MusteriAnaSayfaForm>();
         services.AddTransient<MusteriRezerveForm>();
         services.AddTransient<MusteriRezervasyonlarimForm>();
         services.AddTransient<MusteriSiparisForm>();
+        services.AddTransient<MusteriSohbetForm>();
         services.AddTransient<MusteriProfilForm>();
 
         using var provider = services.BuildServiceProvider();
@@ -78,7 +89,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
+            DevExpress.XtraEditors.XtraMessageBox.Show(
                 "Veritabanına bağlanılamadı.\n\n" +
                 "1) XAMPP MySQL'in çalıştığından emin olun\n" +
                 "2) appsettings.json içindeki bağlantı bilgisini kontrol edin\n\n" +
@@ -97,18 +108,12 @@ internal static class Program
             if (login.ShowDialog() != DialogResult.OK)
                 return;
 
-            if (HaliSaha.UI.Helpers.Oturum.MusteriMi)
-            {
-                var shell = scope.ServiceProvider.GetRequiredService<MusteriShellForm>();
-                Application.Run(shell);
-            }
-            else
-            {
-                var main = scope.ServiceProvider.GetRequiredService<MainForm>();
-                Application.Run(main);
-            }
+            KabukForm pencere = Oturum.MusteriMi ? scope.ServiceProvider.GetRequiredService<MusteriShellForm>()
+                : Oturum.SuperAdminMi ? scope.ServiceProvider.GetRequiredService<SuperAdminForm>()
+                : scope.ServiceProvider.GetRequiredService<MainForm>();
+            Application.Run(pencere);
 
-            if (HaliSaha.UI.Helpers.Oturum.GirisYapildi)
+            if (Oturum.GirisYapildi)
                 return;
         }
     }

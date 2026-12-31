@@ -5,8 +5,6 @@ namespace HaliSaha.UI.Helpers;
 
 public sealed class SistemAyarlari
 {
-    public string TesisAdi { get; set; } = "Merkez Halı Saha Tesisleri";
-    public string ParaBirimi { get; set; } = "TRY (₺)";
     public string Yogunluk { get; set; } = "Rahat";
     public string? SonYedekZamani { get; set; }
 }

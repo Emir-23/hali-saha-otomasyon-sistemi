@@ -1,200 +1,125 @@
 using DevExpress.XtraEditors;
 using DevExpress.XtraGrid;
 using DevExpress.XtraGrid.Views.Grid;
+using HaliSaha.Business.Exceptions;
 using HaliSaha.Business.Interfaces;
 using HaliSaha.Data.Entities;
+using HaliSaha.Data.Enums;
+using HaliSaha.UI.Controls;
 using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
 
 namespace HaliSaha.UI.Forms;
 
-/// <summary>B5 / A — Müşteri hızlı kayıt + arama listesi.</summary>
-public class MusteriForm : XtraForm
+/// <summary>
+/// Halı sahada oynayan müşteriler. Sahip müşteri eklemez: müşteri kendisi kayıt olur veya telefonla yer ayırtır,
+/// listeye rezervasyonuyla girer. Sahip yalnızca kendi notunu yazar.
+/// </summary>
+public class MusteriForm : SayfaForm
 {
     private readonly IMusteriService _service;
+    private readonly IRezervasyonService _rezervasyonService;
     private readonly GridControl _grid;
     private readonly GridView _view;
-
-    private readonly TextEdit _txtAd = new();
-    private readonly TextEdit _txtTel = new();
-    private readonly TextEdit _txtTakim = new();
+    private readonly Etiket _ad = UiChrome.Yazi("", 15f, boy: 34, kalin: true), _bilgi = UiChrome.Yazi("", 10.5f, Tema.OnCardMuted, 142);
+    private readonly TextEdit _txtAd = new(), _txtTel = new();
     private readonly MemoEdit _txtNot = new();
-    private readonly TextEdit _txtAra = new();
-    private readonly SimpleButton _btnKaydet = new() { Text = "Müşteriyi Kaydet ve Rezervasyona Geç" };
+    private readonly Panel _adAlani, _telAlani;
+    private readonly SimpleButton _btnKaydet, _btnCikar;
+    private readonly Kart _kart;
+    private List<Musteri> _musteriler = [];
+    private Musteri? _secili;
 
-    public MusteriForm(IMusteriService service)
+    public MusteriForm(IMusteriService service, IRezervasyonService rezervasyonService)
     {
         _service = service;
-        Text = "Müşteri Hızlı Kayıt";
-        FormBorderStyle = FormBorderStyle.None;
-        NightPitchTheme.ApplyDarkForm(this);
+        _rezervasyonService = rezervasyonService;
+        (_grid, _view) = DxGrid.Olustur("Henüz müşteri yok. Rezervasyon yapan müşteri buraya kendiliğinden gelir.", Simge.Kisiler);
+        _txtNot.Properties.NullValuePrompt = "Örn. Salı akşamları düzenli oynuyor";
+        _btnKaydet = UiChrome.Dugme("Kaydet", DugmeTuru.Ana, async () => await Calistir(KaydetAsync, _btnKaydet), Simge.Onay);
+        _btnKaydet.Height = 50.Px();
+        _btnCikar = UiChrome.Dugme("Listemden Çıkar", DugmeTuru.Tehlike, async () => await Calistir(CikarAsync), Simge.Sil);
+        _btnCikar.Height = 50.Px();
+        _adAlani = UiChrome.Alan("Ad soyad", _txtAd);
+        _telAlani = UiChrome.Alan("Cep telefonu", _txtTel);
 
-        (_grid, _view) = DxGrid.Olustur();
-        NightPitchTheme.StyleCardGrid(_grid, _view);
-        NightPitchTheme.StyleAccentButton(_btnKaydet);
-        _btnKaydet.MinimumSize = new Size(200, 52);
+        _kart = new Kart("Müşteri").Diz(_ad, _bilgi, _adAlani, _telAlani,
+            UiChrome.Alan("Notunuz (müşteri görmez)", _txtNot, 72),
+            UiChrome.Bosluk(6), _btnKaydet, UiChrome.Bosluk(8), _btnCikar);
+        _kart.Visible = false;
+        Controls.Add(UiChrome.Yan(14,
+            (0, DxGrid.Sigan(new Kart("Müşteriler", DxGrid.Arama(_grid, "İsim, telefon veya takım ara")), _grid)),
+            (410, UiChrome.Sutun(_kart))));
 
-        BuildUi();
-        _btnKaydet.Click += async (_, _) => await KaydetAsync();
-        _txtAra.EditValueChanged += async (_, _) => await YukleAsync();
-        Load += async (_, _) => await YukleAsync();
-    }
-
-    private void BuildUi()
-    {
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Padding = new Padding(24),
-            BackColor = NightPitchTheme.Surface
-        };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
-
-        var formCard = NightPitchTheme.CreateCardPanel();
-        formCard.Dock = DockStyle.Fill;
-        formCard.Padding = new Padding(16);
-        formCard.Controls.Add(new Label
-        {
-            Text = "Yeni Müşteri Hızlı Kayıt",
-            Font = NightPitchTheme.FontHeadline(14f),
-            ForeColor = NightPitchTheme.OnCard,
-            Dock = DockStyle.Top,
-            Height = 32
-        });
-        formCard.Controls.Add(new Label
-        {
-            Text = "Telefonla arayan veya tezgâha gelen oyuncuyu anında kaydedin.",
-            Font = NightPitchTheme.FontBody(9f),
-            ForeColor = NightPitchTheme.OnCardMuted,
-            Dock = DockStyle.Top,
-            Height = 28
-        });
-
-        var fields = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 5,
-            Padding = new Padding(0, 12, 0, 8)
-        };
-        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
-        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
-        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
-        fields.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 8));
-        fields.Controls.Add(Labeled("Ad Soyad *", _txtAd), 0, 0);
-        fields.Controls.Add(Labeled("Cep Telefonu *", _txtTel), 0, 1);
-        fields.Controls.Add(Labeled("Takım Adı (Opsiyonel)", _txtTakim), 0, 2);
-        _txtNot.Properties.NullValuePrompt = "Tercih ettiği saha, abonelik veya ekipman notu...";
-        fields.Controls.Add(Labeled("Tezgâh Notu", _txtNot), 0, 3);
-
-        _btnKaydet.Dock = DockStyle.Bottom;
-        formCard.Controls.Add(fields);
-        formCard.Controls.Add(_btnKaydet);
-
-        var listCard = NightPitchTheme.CreateCardPanel();
-        listCard.Dock = DockStyle.Fill;
-        listCard.Margin = new Padding(12, 0, 0, 0);
-        var head = new Panel { Dock = DockStyle.Top, Height = 56, Padding = new Padding(12) };
-        head.Controls.Add(new Label
-        {
-            Text = "Kayıtlı Müşteri Ara",
-            Font = NightPitchTheme.FontHeadline(12f),
-            ForeColor = NightPitchTheme.OnCard,
-            Location = new Point(12, 16),
-            AutoSize = true
-        });
-        _txtAra.Properties.NullValuePrompt = "İsim veya telefon ara...";
-        _txtAra.Width = 220;
-        _txtAra.Height = 36;
-        _txtAra.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        head.Controls.Add(_txtAra);
-        head.Resize += (_, _) => _txtAra.Location = new Point(head.Width - 240, 10);
-
-        var btnRez = new SimpleButton { Text = "Rezervasyon Aç", Dock = DockStyle.Bottom, Height = 44 };
-        NightPitchTheme.StylePrimaryButton(btnRez);
-        btnRez.Click += (_, _) =>
-        {
-            Control? c = Parent;
-            while (c is not null && c is not MainForm) c = c.Parent;
-            if (c is MainForm main) main.Navigate("rezervasyon");
-        };
-
-        _grid.Dock = DockStyle.Fill;
-        listCard.Controls.Add(_grid);
-        listCard.Controls.Add(btnRez);
-        listCard.Controls.Add(head);
-
-        root.Controls.Add(formCard, 0, 0);
-        root.Controls.Add(listCard, 1, 0);
-        Controls.Add(root);
-    }
-
-    private static Control Labeled(string label, Control editor)
-    {
-        var p = new Panel { Dock = DockStyle.Fill };
-        p.Controls.Add(new Label
-        {
-            Text = label,
-            Font = NightPitchTheme.FontLabel(9f),
-            ForeColor = NightPitchTheme.OnCardMuted,
-            AutoSize = true,
-            Location = new Point(0, 0)
-        });
-        editor.Dock = DockStyle.Bottom;
-        if (editor is not MemoEdit) editor.Height = 40;
-        p.Controls.Add(editor);
-        return p;
+        _view.RowClick += async (_, _) => await Calistir(() => GosterAsync(DxGrid.SeciliId(_view)));
+        Load += async (_, _) => await Calistir(YukleAsync);
     }
 
     private async Task YukleAsync()
     {
-        await UiHelpers.GuvenliCalistirAsync(async () =>
+        var secili = _secili?.Id;
+        _musteriler = await _service.ListeleAsync();
+        DxGrid.Bind(_grid, _musteriler.Select(m => new
         {
-            var liste = await _service.ListeleAsync(_txtAra.Text);
-            DxGrid.Bind(_grid, liste.Select(m => new
-            {
-                m.Id,
-                Musteri = m.AdSoyad,
-                Telefon = m.Telefon,
-                Takim = m.TakimAdi ?? "-",
-                Not = m.Notlar ?? ""
-            }).ToList());
-        });
+            m.Id,
+            Musteri = m.AdSoyad,
+            m.Telefon,
+            Takim = m.TakimAdi ?? "",
+            Not = Not(m)
+        }).ToList(), secimsiz: false);
+        if (secili is { } id && _view.LocateByValue("Id", id) is >= 0 and var satir) _view.FocusedRowHandle = satir;
+        await GosterAsync(DxGrid.SeciliId(_view));
+    }
+
+    private static string Not(Musteri m) => m.Isletmeler.FirstOrDefault()?.Notlar ?? "";
+
+    private async Task GosterAsync(int? id)
+    {
+        _secili = _musteriler.FirstOrDefault(x => x.Id == id);
+        if (_secili is not { } m)
+        {
+            _kart.Visible = false;
+            return;
+        }
+
+        var maclar = (await _rezervasyonService.MusteriyeGoreListeleAsync(m.Id)).Where(x => x.Durum != RezervasyonDurumu.Iptal).ToList();
+        var son = maclar.Where(x => x.BaslangicDateTime <= DateTime.Now).MaxBy(x => x.BaslangicDateTime);
+        var borc = maclar.Where(x => x.BaslangicDateTime <= DateTime.Now).Sum(x => x.KalanTutar);
+        var hesabiVar = m.SifreHash is not null;
+        _ad.Text = m.AdSoyad;
+        _bilgi.Text = string.Join('\n',
+            m.Telefon,
+            string.IsNullOrEmpty(m.TakimAdi) ? "Takım yazılmamış" : m.TakimAdi,
+            $"{maclar.Count} rezervasyon" + (son is null ? "" : $", son maç {son.Tarih.ToString("d MMMM", Metin.Tr)}"),
+            borc > 0 ? $"Ödenmemiş: {Metin.Para(borc)}" : "Borcu yok",
+            hesabiVar ? "Kendi hesabı var" : "Hesabı yok, telefonla yer ayırttı");
+        // Hesabı olmayan kişinin adı ve numarası rezervasyonda elle yazılmıştır; yanlışsa buradan düzeltilir.
+        _adAlani.Visible = _telAlani.Visible = !hesabiVar;
+        _btnKaydet.Text = hesabiVar ? "Notu Kaydet" : "Kaydet";
+        (_txtAd.Text, _txtTel.Text, _txtNot.Text) = (m.AdSoyad, m.Telefon, Not(m));
+        _kart.Visible = true;
     }
 
     private async Task KaydetAsync()
     {
-        await UiHelpers.GuvenliCalistirAsync(async () =>
+        if (_secili is not { } secili) return;
+        if (secili.SifreHash is null)
         {
-            await _service.EkleAsync(new Musteri
-            {
-                AdSoyad = _txtAd.Text.Trim(),
-                Telefon = _txtTel.Text.Trim(),
-                TakimAdi = string.IsNullOrWhiteSpace(_txtTakim.Text) ? null : _txtTakim.Text.Trim(),
-                Notlar = string.IsNullOrWhiteSpace(_txtNot.Text) ? null : _txtNot.Text.Trim()
-            });
+            var m = await _service.GetirAsync(secili.Id) ?? throw new BusinessException("Müşteri bulunamadı.");
+            (m.AdSoyad, m.Telefon) = (_txtAd.Text.Trim(), _txtTel.Text);
+            await _service.GuncelleAsync(m);
+        }
+        await _service.NotKaydetAsync(secili.Id, _txtNot.Text);
+        await YukleAsync();
+        Bildir("Kaydedildi.");
+    }
 
-            _txtAd.Text = "";
-            _txtTel.Text = "";
-            _txtTakim.Text = "";
-            _txtNot.Text = "";
-            await YukleAsync();
-
-            Control? c = Parent;
-            while (c is not null && c is not MainForm) c = c.Parent;
-            if (c is MainForm main)
-            {
-                XtraMessageBox.Show("Müşteri kaydedildi. Rezervasyon ekranına geçiliyor.", "Müşteri");
-                main.Navigate("rezervasyon");
-            }
-            else
-            {
-                XtraMessageBox.Show("Müşteri kaydedildi.", "Müşteri");
-            }
-        });
+    private async Task CikarAsync()
+    {
+        if (_secili is not { } m) return;
+        if (!UiHelpers.Onayla($"{m.AdSoyad} müşteri listenizden çıkarılsın mı? Geçmiş kayıtları raporlarda korunur, yeniden rezervasyon yaparsa listeye döner.", "Müşteriler")) return;
+        await _service.ListedenCikarAsync(m.Id);
+        await YukleAsync();
+        Bildir($"{m.AdSoyad} listenizden çıkarıldı.");
     }
 }

@@ -1,389 +1,214 @@
 using DevExpress.XtraEditors;
 using HaliSaha.Business.Exceptions;
 using HaliSaha.Business.Interfaces;
+using HaliSaha.Business.Pricing;
 using HaliSaha.Data.Entities;
-using HaliSaha.Data.Enums;
+using HaliSaha.UI.Controls;
 using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
 
 namespace HaliSaha.UI.Forms;
 
-/// <summary>C3 — Müşteri Saha Rezerve Et.</summary>
-public class MusteriRezerveForm : XtraForm
+/// <summary>Müşterinin halı saha, saha, gün ve saat seçerek rezervasyon yapması.</summary>
+public class MusteriRezerveForm : SayfaForm
 {
     private readonly ISahaService _sahaService;
     private readonly IRezervasyonService _rezervasyonService;
     private readonly IUrunService _urunService;
     private readonly ISatisService _satisService;
     private readonly IAnalizService _analizService;
+    private readonly IIsletmeService _isletmeService;
 
-    private readonly FlowLayoutPanel _sahaSecim = new() { WrapContents = true, Height = 80, Dock = DockStyle.Top };
-    private readonly FlowLayoutPanel _tarihSecim = new() { WrapContents = false, Height = 60, Dock = DockStyle.Top };
-    private readonly FlowLayoutPanel _saatSecim = new() { WrapContents = true, Dock = DockStyle.Fill, AutoScroll = true };
-    private readonly Label _ozetSaha = new() { AutoSize = true };
-    private readonly Label _ozetTarih = new() { AutoSize = true };
-    private readonly Label _ozetSaat = new() { AutoSize = true };
-    private readonly Label _ozetTakim = new() { AutoSize = true };
-    private readonly Label _ozetToplam = new() { AutoSize = true };
-    private readonly CheckedListBox _ekipman = new();
-    private readonly SimpleButton _btnTamamla = new();
+    private readonly HaliSahaKutusu _haliSaha = new();
+    private readonly KartDizisi _sahaKartlari = new(135, 460, 200, 14);
+    private readonly SecimCubugu<DateTime> _gun = new(Enumerable.Range(0, IRezervasyonService.MusteriGunSayisi).Select(i => DateTime.Today.AddDays(i))
+        .Select(g => (g.ToString("d MMM", Metin.Tr) + "\n" + (g == DateTime.Today ? "Bugün" : g.ToString("ddd", Metin.Tr)), g)), esit: true, ayrik: true) { Height = 68.Px() };
+    private readonly KartDizisi _saatler = new(126, 230, 64, 10);
+    private readonly Etiket _ozet = UiChrome.Yazi("", 11f, boy: 112);
+    private readonly Etiket _zam = UiChrome.Yazi("", 10f, Tema.OnCardMuted, 26);
+    private readonly Etiket _toplam = UiChrome.Yazi("", 22f, Tema.YesilYazi, 60, kalin: true);
+    private readonly EkUrunListesi _ekUrunler = new();
+    private readonly SimpleButton _btnTamamla;
+    private readonly SiganAlan _ozetAlani, _secimAlani;
 
+    private int? _sahaId;
     private List<Saha> _sahalar = [];
-    private List<Urun> _urunler = [];
-    private int? _seciliSahaId;
-    private DateTime _seciliTarih = DateTime.Today;
-    private TimeSpan? _seciliBaslangic;
-    private decimal _sahaFiyat;
+    private TimeSpan? _saat;
 
-    public MusteriRezerveForm(
-        ISahaService sahaService,
-        IRezervasyonService rezervasyonService,
-        IUrunService urunService,
-        ISatisService satisService,
-        IAnalizService analizService)
+    public MusteriRezerveForm(ISahaService sahaService, IRezervasyonService rezervasyonService, IUrunService urunService,
+        ISatisService satisService, IAnalizService analizService, IIsletmeService isletmeService)
     {
         _sahaService = sahaService;
         _rezervasyonService = rezervasyonService;
         _urunService = urunService;
         _satisService = satisService;
         _analizService = analizService;
-
-        Text = "Saha Rezerve Et";
-        FormBorderStyle = FormBorderStyle.None;
-        NightPitchTheme.ApplyDarkForm(this);
-        BuildUi();
-        Load += async (_, _) => await UiHelpers.GuvenliCalistirAsync(YukleAsync);
-    }
-
-    private void BuildUi()
-    {
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Padding = new Padding(24),
-            BackColor = NightPitchTheme.Surface
-        };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
-
-        var left = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = NightPitchTheme.SurfaceCard,
-            Padding = new Padding(20)
-        };
-        left.Controls.Add(_saatSecim);
-        left.Controls.Add(_tarihSecim);
-        left.Controls.Add(_sahaSecim);
-        left.Controls.Add(new Label
-        {
-            Text = "Saha ve Saat Seçimi\n1. Saha seçin • 2. Tarih ve boş saat dilimine tıklayın",
-            Font = NightPitchTheme.FontHeadline(13f),
-            ForeColor = NightPitchTheme.OnCard,
-            Dock = DockStyle.Top,
-            Height = 72
-        });
-
-        var right = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = NightPitchTheme.SurfaceCard,
-            Padding = new Padding(20),
-            Margin = new Padding(16, 0, 0, 0)
-        };
-        var ozetBaslik = new Label
-        {
-            Text = "Rezervasyon Özeti",
-            Font = NightPitchTheme.FontHeadline(14f),
-            ForeColor = NightPitchTheme.OnCard,
-            Dock = DockStyle.Top,
-            Height = 36
-        };
-
-        var ozet = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            Height = 150,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false
-        };
-        StyleOzet(_ozetSaha, "Saha: —");
-        StyleOzet(_ozetTarih, "Tarih: —");
-        StyleOzet(_ozetSaat, "Saat: —");
-        StyleOzet(_ozetTakim, $"Takım: {Oturum.AktifMusteri?.TakimAdi ?? "—"}");
-        ozet.Controls.AddRange([_ozetSaha, _ozetTarih, _ozetSaat, _ozetTakim]);
-
-        _ekipman.Dock = DockStyle.Top;
-        _ekipman.Height = 140;
-        _ekipman.CheckOnClick = true;
-        _ekipman.BorderStyle = BorderStyle.None;
-        _ekipman.BackColor = NightPitchTheme.SurfaceCardSubtle;
-        _ekipman.ForeColor = NightPitchTheme.OnCard;
-        _ekipman.Font = NightPitchTheme.FontBody(10f);
-        _ekipman.ItemCheck += (_, _) => BeginInvoke(GuncelleToplam);
-
-        _ozetToplam.Font = NightPitchTheme.FontDisplay(22f);
-        _ozetToplam.ForeColor = NightPitchTheme.OnCard;
-        _ozetToplam.Text = "0 ₺";
-        _ozetToplam.Dock = DockStyle.Top;
-        _ozetToplam.Height = 48;
-        _ozetToplam.TextAlign = ContentAlignment.MiddleRight;
-
-        _btnTamamla.Text = "Rezervasyonu Tamamla";
+        _isletmeService = isletmeService;
+        _btnTamamla = UiChrome.Dugme("Rezervasyonu Tamamla", DugmeTuru.Ana, async () => await Calistir(TamamlaAsync, _btnTamamla), Simge.Onay);
         _btnTamamla.Dock = DockStyle.Bottom;
-        _btnTamamla.Height = 52;
-        NightPitchTheme.StyleAccentButton(_btnTamamla);
-        _btnTamamla.Click += async (_, _) => await TamamlaAsync();
+        _btnTamamla.Height = 52.Px();
+        _ekUrunler.Degisti += OzetGoster;
 
-        right.Controls.Add(_btnTamamla);
-        right.Controls.Add(_ozetToplam);
-        right.Controls.Add(new Label
-        {
-            Text = "Toplam Tutar",
-            Font = NightPitchTheme.FontLabel(10f),
-            ForeColor = NightPitchTheme.OnCardMuted,
-            Dock = DockStyle.Top,
-            Height = 24
-        });
-        right.Controls.Add(_ekipman);
-        right.Controls.Add(new Label
-        {
-            Text = "Opsiyonel Ekipman",
-            Font = NightPitchTheme.FontLabel(9f),
-            ForeColor = NightPitchTheme.OnCardMuted,
-            Dock = DockStyle.Top,
-            Height = 28
-        });
-        right.Controls.Add(ozet);
-        right.Controls.Add(ozetBaslik);
+        var secim = new Kart();
+        secim.Controls.Add(UiChrome.Alt(0,
+            (60, HaliSahaSatiri()),
+            (40, UiChrome.Yazi("2. Saha seçin", 13f, kalin: true)), (218, _sahaKartlari),
+            (40, UiChrome.Yazi("3. Gün seçin", 13f, kalin: true)), (88, _gun),
+            (40, UiChrome.Yazi("4. Boş saate tıklayın", 13f, kalin: true)), (0, _saatler)));
 
-        root.Controls.Add(left, 0, 0);
-        root.Controls.Add(right, 1, 0);
-        Controls.Add(root);
+        var ozet = new Kart("Rezervasyon Özeti");
+        _ozet.Dock = DockStyle.Top;
+        _toplam.Dock = DockStyle.Bottom;
+        ozet.Controls.Add(_ekUrunler);
+        ozet.Controls.Add(UiChrome.Yazi("Yanına eklemek ister misiniz?", 10f, Tema.OnCardMuted, 30));
+        ozet.Controls.Add(_zam);
+        ozet.Controls.Add(_ozet);
+        ozet.Controls.Add(_toplam);
+        ozet.Controls.Add(_btnTamamla);
+        _btnTamamla.SendToBack();
+
+        _ozetAlani = new SiganAlan(ozet, () => _ozet.Height + _zam.Height + 30.Px() + _ekUrunler.IcerikBoyu + 12.Px() + _toplam.Height + _btnTamamla.Height);
+        _secimAlani = new SiganAlan(secim, () => (60 + 40 * 3 + 218 + 88).Px() + Math.Max(60.Px(), _saatler.IcerikBoyu) + 2);
+        _saatler.BoyDegisti += _secimAlani.Yenile;
+        Controls.Add(UiChrome.Yan(14, (0, _secimAlani), (410, _ozetAlani)));
+        EnAzBoy(900);
+        _haliSaha.Secildi += async () => await Calistir(HaliSahaDegistiAsync);
+        _gun.Secildi += async _ => await SecimDegistiAsync();
+        Load += async (_, _) => await Calistir(YukleAsync);
     }
 
-    private static void StyleOzet(Label lbl, string text)
+    private Panel HaliSahaSatiri()
     {
-        lbl.Text = text;
-        lbl.Font = NightPitchTheme.FontBody(10f);
-        lbl.ForeColor = NightPitchTheme.OnCard;
-        lbl.Margin = new Padding(0, 4, 0, 4);
+        var p = new Panel { Padding = new Padding(0, 0, 0, 14.Px()) };
+        var kutu = UiChrome.Kutu(_haliSaha, 420);
+        var baslik = UiChrome.Yazi("1. Halı saha seçin", 13f, kalin: true);
+        baslik.Dock = DockStyle.Left;
+        baslik.Width = 220.Px();
+        kutu.Dock = DockStyle.Left;
+        p.Controls.Add(kutu);
+        p.Controls.Add(baslik);
+        p.SizeChanged += (_, _) => kutu.Width = Math.Min(420.Px(), p.Width - baslik.Width);
+        return p;
     }
 
     private async Task YukleAsync()
     {
-        _sahalar = await _sahaService.ListeleAsync();
-        _urunler = (await _urunService.ListeleAsync()).Take(6).ToList();
-        _ekipman.Items.Clear();
-        foreach (var u in _urunler)
-            _ekipman.Items.Add($"{u.Ad}  (+{u.BirimFiyat:N0} ₺)", false);
-
-        _sahaSecim.Controls.Clear();
-        foreach (var s in _sahalar)
-        {
-            var btn = new SimpleButton
-            {
-                Text = $"{s.Ad}\n{s.SaatlikUcret:N0} ₺ / saat",
-                Size = new Size(160, 64),
-                Tag = s,
-                Margin = new Padding(0, 0, 8, 8)
-            };
-            NightPitchTheme.StyleGhostButton(btn);
-            btn.Appearance.ForeColor = NightPitchTheme.OnCard;
-            btn.Appearance.BackColor = NightPitchTheme.SurfaceCard;
-            btn.Click += async (_, _) =>
-            {
-                _seciliSahaId = s.Id;
-                SaatSeciminiTemizle();
-                _sahaFiyat = s.SaatlikUcret;
-                _ozetSaha.Text = $"Saha: {s.Ad}";
-                foreach (SimpleButton b in _sahaSecim.Controls.OfType<SimpleButton>())
-                {
-                    if (b.Tag is Saha ss && ss.Id == s.Id) NightPitchTheme.StylePrimaryButton(b);
-                    else
-                    {
-                        NightPitchTheme.StyleGhostButton(b);
-                        b.Appearance.ForeColor = NightPitchTheme.OnCard;
-                        b.Appearance.BackColor = NightPitchTheme.SurfaceCard;
-                    }
-                }
-                GuncelleToplam();
-                await UiHelpers.GuvenliCalistirAsync(SaatleriYukleAsync, _sahaSecim);
-            };
-            _sahaSecim.Controls.Add(btn);
-        }
-
-        _tarihSecim.Controls.Clear();
-        for (var i = 0; i < 5; i++)
-        {
-            var d = DateTime.Today.AddDays(i);
-            var btn = new SimpleButton
-            {
-                Text = d.ToString("dd MMM dddd", new System.Globalization.CultureInfo("tr-TR")),
-                Size = new Size(132, 44),
-                Tag = d,
-                Margin = new Padding(0, 0, 8, 0)
-            };
-            if (i == 0) NightPitchTheme.StylePrimaryButton(btn);
-            else
-            {
-                NightPitchTheme.StyleGhostButton(btn);
-                btn.Appearance.ForeColor = NightPitchTheme.OnCard;
-                btn.Appearance.BackColor = NightPitchTheme.SurfaceCard;
-            }
-            btn.Click += async (_, _) =>
-            {
-                _seciliTarih = d;
-                SaatSeciminiTemizle();
-                GuncelleToplam();
-                foreach (SimpleButton b in _tarihSecim.Controls.OfType<SimpleButton>())
-                {
-                    if ((DateTime)b.Tag! == d) NightPitchTheme.StylePrimaryButton(b);
-                    else
-                    {
-                        NightPitchTheme.StyleGhostButton(b);
-                        b.Appearance.ForeColor = NightPitchTheme.OnCard;
-                        b.Appearance.BackColor = NightPitchTheme.SurfaceCard;
-                    }
-                }
-                _ozetTarih.Text = $"Tarih: {d:dd MMM yyyy}";
-                await UiHelpers.GuvenliCalistirAsync(SaatleriYukleAsync, _tarihSecim);
-            };
-            _tarihSecim.Controls.Add(btn);
-        }
-
-        _ozetTarih.Text = $"Tarih: {_seciliTarih:dd MMM yyyy}";
-        if (_sahalar.Count > 0)
-            ((SimpleButton)_sahaSecim.Controls[0]).PerformClick();
+        _haliSaha.Doldur(await _isletmeService.ListeleAsync());
+        await HaliSahaDegistiAsync();
     }
 
-    private void SaatSeciminiTemizle()
+    /// <summary>Sahalar ve ek ürünler seçilen halı sahadan gelir.</summary>
+    private async Task HaliSahaDegistiAsync()
     {
-        _seciliBaslangic = null;
-        _ozetSaat.Text = "Saat: —";
+        var isletmeId = _haliSaha.Secili?.Id ?? 0;
+        (_sahaId, _saat) = (null, null);
+        _sahalar = await _sahaService.ListeleAsync(isletmeId: isletmeId);
+        _ekUrunler.Goster((await _urunService.ListeleAsync(isletmeId: isletmeId)).Where(x => x.StokAdedi > 0));
+        _ozetAlani.Yenile();
+        if (_sahalar.Count == 0)
+        {
+            _sahaKartlari.Goster([new Etiket { Text = "Bu halı sahada henüz saha yok. Başka bir halı saha seçin.", ForeColor = Tema.OnCardMuted }]);
+            _saatler.Goster([]);
+            OzetGoster();
+            return;
+        }
+
+        _sahaKartlari.Goster(_sahalar.Select(s => new SahaKarti(s, ayrintili: false, async () => { SahaSec(s.Id); await SecimDegistiAsync(); })));
+        SahaSec(_sahalar[0].Id);
+        if (Parametre is (int sahaId, TimeSpan saat) && _sahalar.Any(x => x.Id == sahaId))
+        {
+            Parametre = null; // Yalnızca ilk açılışta uygulanır
+            SahaSec(sahaId);
+            _saat = saat;
+        }
+        await SaatleriGosterAsync();
     }
 
-    private async Task SaatleriYukleAsync()
+    private void SahaSec(int id)
     {
-        if (_seciliSahaId is null) return;
+        _sahaId = id;
+        foreach (var kart in _sahaKartlari.Controls.OfType<SahaKarti>()) kart.Isaretle(kart.SahaId == id);
+    }
 
+    private async Task SecimDegistiAsync()
+    {
+        _saat = null;
+        await Calistir(SaatleriGosterAsync);
+    }
+
+    private async Task SaatleriGosterAsync()
+    {
+        if (SeciliSaha is not { } saha) return;
         // Saatler sahanın çalışma saatlerinden gelir; dolu ve geçmiş saatler seçilemez.
-        var gunluk = await _analizService.GunlukDolulukAsync(_seciliSahaId.Value, _seciliTarih);
-        _saatSecim.Controls.Clear();
-
-        foreach (var slot in gunluk.Slotlar.Where(x => !x.Gecti))
+        var gunluk = await _analizService.GunlukDolulukAsync(saha.Id, _gun.Secili);
+        var kutular = gunluk.Slotlar.Where(x => !x.Gecti).Select(slot =>
         {
-            var saat = slot.Baslangic;
-            var bitis = slot.Bitis;
-            var musait = slot.Musait;
-            var btn = new SimpleButton
-            {
-                Size = new Size(150, 56),
-                Margin = new Padding(0, 0, 8, 8),
-                Enabled = musait,
-                Tag = saat,
-                Text = musait
-                    ? $"{saat:hh\\:mm} – {bitis:hh\\:mm}\nMüsait"
-                    : $"{saat:hh\\:mm} – {bitis:hh\\:mm}\nDolu"
-            };
-
-            if (!musait)
-            {
-                btn.Appearance.BackColor = Color.FromArgb(0xE2, 0xE8, 0xF0);
-                btn.Appearance.ForeColor = Color.FromArgb(0x1E, 0x29, 0x3B);
-                btn.Appearance.Options.UseBackColor = true;
-                btn.Appearance.Options.UseForeColor = true;
-                btn.ButtonStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder;
-            }
-            else if (_seciliBaslangic == saat)
-            {
-                NightPitchTheme.StyleAccentButton(btn);
-            }
-            else
-            {
-                btn.Appearance.BackColor = NightPitchTheme.SuccessContainer;
-                btn.Appearance.ForeColor = Color.FromArgb(0x00, 0x39, 0x14);
-                btn.Appearance.Options.UseBackColor = true;
-                btn.Appearance.Options.UseForeColor = true;
-                btn.ButtonStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder;
-            }
-
-            if (musait)
-            {
-                btn.Click += async (_, _) =>
-                {
-                    _seciliBaslangic = saat;
-                    _ozetSaat.Text = $"Saat: {saat:hh\\:mm} – {bitis:hh\\:mm}";
-                    GuncelleToplam();
-                    await UiHelpers.GuvenliCalistirAsync(SaatleriYukleAsync, _saatSecim);
-                };
-            }
-
-            _saatSecim.Controls.Add(btn);
-        }
-
-        if (_saatSecim.Controls.Count == 0)
-            _saatSecim.Controls.Add(NightPitchTheme.CreateMutedLabel("Bu gün için kalan saat yok. Başka bir tarih seçin."));
+            var b = UiChrome.Dugme(Metin.SaatAraligi(slot.Baslangic, slot.Bitis) + (slot.Dolu ? "\nDolu" : "\n" + Metin.Para(Fiyat.Hesapla(saha, _gun.Secili, slot.Baslangic, slot.Bitis))), DugmeTuru.Sade, () => SaatSec(slot.Baslangic));
+            b.Enabled = slot.Musait;
+            b.Tag = slot.Baslangic;
+            return (Control)b;
+        }).ToList();
+        if (kutular.Count == 0)
+            kutular.Add(new Etiket { Text = "Bu gün için saat kalmadı. Başka bir gün seçin.", ForeColor = Tema.OnCardMuted });
+        _saatler.Goster(kutular);
+        SaatSec(_saat);
     }
 
-    private void GuncelleToplam()
+    private void SaatSec(TimeSpan? saat)
     {
-        decimal ekstra = 0;
-        for (var i = 0; i < _ekipman.Items.Count; i++)
-        {
-            if (!_ekipman.GetItemChecked(i) || i >= _urunler.Count) continue;
-            ekstra += _urunler[i].BirimFiyat;
-        }
+        _saat = saat;
+        foreach (var b in _saatler.Controls.OfType<SimpleButton>().Where(x => x.Enabled))
+            if (saat is not null && saat.Equals(b.Tag)) Tema.StyleAccentButton(b);
+            else Tema.StyleGhostButton(b);
+        OzetGoster();
+    }
 
-        var toplam = (_seciliBaslangic.HasValue ? _sahaFiyat : 0) + ekstra;
-        _ozetToplam.Text = $"{toplam:N0} ₺";
+    private Saha? SeciliSaha => _sahalar.FirstOrDefault(x => x.Id == _sahaId);
+
+    private IFiyatlandirmaStratejisi Fiyat => _haliSaha.Secili is { } isletme ? Fiyatlandirma.Icin(isletme) : new StandartFiyatlandirma();
+
+    private void OzetGoster()
+    {
+        var ucret = 0m;
+        _zam.Text = "";
+        if (_saat is { } bas && SeciliSaha is { } saha)
+        {
+            var bit = bas + TimeSpan.FromHours(1);
+            ucret = Fiyat.Hesapla(saha, _gun.Secili, bas, bit);
+            _zam.Text = Metin.Zam(Fiyat.ZamAciklamasi(_gun.Secili, bas, bit));
+        }
+        _ozet.Text = $"{_haliSaha.Secili?.Ad}\n{SeciliSaha?.Ad ?? "Saha seçilmedi"}\n{Metin.Gun(_gun.Secili)}\n{(_saat is { } s ? Metin.SaatAraligi(s, s + TimeSpan.FromHours(1)) : "Saat seçilmedi")}";
+        _toplam.Text = "Toplam " + Metin.Para(ucret + _ekUrunler.Secili.Sum(x => x.BirimFiyat));
+        _btnTamamla.Enabled = _saat is not null;
     }
 
     private async Task TamamlaAsync()
     {
-        await UiHelpers.GuvenliCalistirAsync(async () =>
+        if (SeciliSaha is not { } saha || _saat is not { } saat) throw new BusinessException("Boş bir saat seçin.");
+        var musteriId = Oturum.AktifMusteri!.Id;
+        var rez = await _rezervasyonService.OlusturAsync(new Rezervasyon
         {
-            if (_seciliSahaId is null || _seciliBaslangic is null)
+            SahaId = saha.Id,
+            MusteriId = musteriId,
+            Tarih = _gun.Secili,
+            BaslangicSaati = saat,
+            BitisSaati = saat + TimeSpan.FromHours(1)
+        });
+
+        var urunler = _ekUrunler.Secili.Select(x => (x.Id, 1)).ToList();
+        if (urunler.Count > 0)
+        {
+            try
             {
-                XtraMessageBox.Show("Saha ve saat seçiniz.", "Rezervasyon");
-                return;
+                await _satisService.SatisYapAsync(musteriId, rez.Id, null, urunler, odemeTipi: null);
             }
-
-            var musteri = Oturum.AktifMusteri!;
-            var rez = await _rezervasyonService.OlusturAsync(new Rezervasyon
+            catch (BusinessException ex)
             {
-                SahaId = _seciliSahaId.Value,
-                MusteriId = musteri.Id,
-                Tarih = _seciliTarih.Date,
-                BaslangicSaati = _seciliBaslangic.Value,
-                BitisSaati = _seciliBaslangic.Value.Add(TimeSpan.FromHours(1)),
-                Durum = RezervasyonDurumu.Onaylandi
-            });
-
-            var kalemler = new List<(int UrunId, int Adet)>();
-            for (var i = 0; i < _ekipman.Items.Count; i++)
-            {
-                if (_ekipman.GetItemChecked(i) && i < _urunler.Count)
-                    kalemler.Add((_urunler[i].Id, 1));
+                XtraMessageBox.Show($"Rezervasyonunuz oluşturuldu ancak ürünler eklenemedi: {ex.Message}", "Rezervasyon");
             }
+        }
 
-            var mesaj = "Rezervasyonunuz oluşturuldu. Ödemeyi tesiste yapabilirsiniz.";
-            if (kalemler.Count > 0)
-            {
-                try
-                {
-                    await _satisService.SatisYapAsync(musteri.Id, rez.Id, null, kalemler, odemeTipi: null);
-                }
-                catch (BusinessException ex)
-                {
-                    mesaj = $"Rezervasyonunuz oluşturuldu ancak ekipman eklenemedi: {ex.Message}";
-                }
-            }
-
-            XtraMessageBox.Show(mesaj, "Rezervasyon");
-            FormHost.ShellOf<MusteriShellForm>(this)?.Navigate("rezervasyonlarim");
-        }, _btnTamamla);
+        Bildir("Rezervasyonunuz oluşturuldu. Ödemeyi tesiste yapabilirsiniz.");
+        Git("rezervasyonlarim");
     }
 }

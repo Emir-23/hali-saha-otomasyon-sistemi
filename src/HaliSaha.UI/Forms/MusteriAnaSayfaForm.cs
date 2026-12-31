@@ -1,250 +1,121 @@
 using DevExpress.XtraEditors;
+using DevExpress.XtraGrid;
 using HaliSaha.Business.Interfaces;
+using HaliSaha.Data.Entities;
 using HaliSaha.Data.Enums;
+using HaliSaha.UI.Controls;
 using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
 
 namespace HaliSaha.UI.Forms;
 
-/// <summary>C2 — Müşteri Ana Sayfa.</summary>
-public class MusteriAnaSayfaForm : XtraForm
+/// <summary>Müşteri ana sayfası: sıradaki maç ve sahaların bugünkü boş saatleri.</summary>
+public class MusteriAnaSayfaForm : SayfaForm
 {
     private readonly IRezervasyonService _rezervasyonService;
     private readonly ISahaService _sahaService;
-    private readonly Panel _nextCard = new() { Dock = DockStyle.Fill, BackColor = NightPitchTheme.SurfaceCard, Padding = new Padding(20) };
-    private readonly FlowLayoutPanel _sahaHost = new()
-    {
-        Dock = DockStyle.Fill,
-        AutoScroll = true,
-        WrapContents = true,
-        BackColor = NightPitchTheme.Surface
-    };
+    private readonly IAnalizService _analizService;
+    private readonly IIsletmeService _isletmeService;
 
-    public MusteriAnaSayfaForm(IRezervasyonService rezervasyonService, ISahaService sahaService)
+    private readonly Etiket _macBaslik = UiChrome.Yazi("", 28f, Color.White, 58, kalin: true);
+    private readonly Etiket _macBilgi = UiChrome.Yazi("", 11.5f, Tema.PrimarySoluk, 58);
+    private readonly SimpleButton _btnMaclar, _btnSiparis;
+    private readonly HaliSahaKutusu _haliSaha = new();
+    private readonly Panel _sahalar = new();
+    private readonly GridControl _grid;
+
+    public MusteriAnaSayfaForm(IRezervasyonService rezervasyonService, ISahaService sahaService, IAnalizService analizService, IIsletmeService isletmeService)
     {
         _rezervasyonService = rezervasyonService;
         _sahaService = sahaService;
-        Text = "Ana Sayfa";
-        FormBorderStyle = FormBorderStyle.None;
-        NightPitchTheme.ApplyDarkForm(this);
-        BuildUi();
-        Load += async (_, _) => await YukleAsync();
+        _analizService = analizService;
+        _isletmeService = isletmeService;
+
+        (_grid, var view) = DxGrid.Olustur("Yaklaşan maçınız yok.", Simge.Takvim);
+        view.RowClick += (_, _) => Git("rezervasyonlarim");
+        _btnMaclar = UiChrome.Dugme("Rezervasyonlarım", DugmeTuru.YesilUstu, () => Git("rezervasyonlarim"), Simge.Liste);
+        _btnSiparis = UiChrome.Dugme("Bu Maça Ürün Sipariş Et", DugmeTuru.YesilUstu, () => Git("siparis"), Simge.Sepet);
+        var btnRezerve = UiChrome.Dugme("Rezervasyon Yap", DugmeTuru.Beyaz, () => Git("rezerve"), Simge.Arti);
+        var dugmeler = UiChrome.AracSatiri([btnRezerve, _btnSiparis, _btnMaclar]);
+        dugmeler.Dock = DockStyle.Top;
+        var yazilar = new Panel { Dock = DockStyle.Fill };
+        foreach (var parca in new Control[] { UiChrome.Yazi($"Merhaba {Oturum.AktifMusteri?.AdSoyad.Split(' ')[0]}, sıradaki maçınız", 11.5f, Tema.PrimarySoluk, 28), _macBaslik, _macBilgi, UiChrome.Bosluk(12), dugmeler })
+        {
+            yazilar.Controls.Add(parca);
+            parca.BringToFront();
+        }
+        var mac = new Kart { BackColor = Tema.Primary };
+        mac.Paint += (_, e) => SahaCizgileri.Ciz(e.Graphics, mac.Size);
+        yazilar.Dock = DockStyle.Left;
+        yazilar.Width = 640.Px();
+        mac.Controls.Add(yazilar);
+        _btnSiparis.Visible = false;
+
+        Controls.Add(UiChrome.Alt(14,
+            (268, mac),
+            (50, UiChrome.Yan(0, (0, BolumAdi("Bugün Boş Saatler")), (380, UiChrome.Kutu(_haliSaha, 380)), (6, new Panel()))),
+            (256, _sahalar), (0, DxGrid.Sigan(new Kart("Yaklaşan Maçlarınız"), _grid))));
+        EnAzBoy(926);
+        _haliSaha.Secildi += async () => await Calistir(SahalariGosterAsync);
+        Load += async (_, _) => await Calistir(YukleAsync);
     }
 
-    private void BuildUi()
+    private static Etiket BolumAdi(string ad)
     {
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = NightPitchTheme.Surface,
-            Padding = new Padding(24),
-            ColumnCount = 1,
-            RowCount = 3
-        };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 250));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var top = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
-
-        var hero = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = NightPitchTheme.SurfacePanel,
-            Padding = new Padding(28),
-            Margin = new Padding(0, 0, 16, 0)
-        };
-        var m = Oturum.AktifMusteri;
-        var stack = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false
-        };
-        stack.Controls.Add(new Label
-        {
-            Text = $"  {m?.TakimAdi ?? "Takım"} • Hoş Geldin {m?.AdSoyad?.Split(' ').FirstOrDefault()}  ",
-            Font = NightPitchTheme.FontLabel(9f),
-            ForeColor = Color.FromArgb(0x00, 0x39, 0x1A),
-            BackColor = NightPitchTheme.PrimaryContainer,
-            AutoSize = true,
-            Padding = new Padding(8, 4, 8, 4),
-            Margin = new Padding(0, 0, 0, 12)
-        });
-        stack.Controls.Add(new Label
-        {
-            Text = "Bu Akşam Saha Seni Bekliyor",
-            Font = NightPitchTheme.FontDisplay(24f),
-            ForeColor = NightPitchTheme.OnSurface,
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 8)
-        });
-        stack.Controls.Add(new Label
-        {
-            Text = "Boş saatleri gör, saniyeler içinde saha ayırt ve maç öncesi su ile yelek siparişini hazırla.",
-            Font = NightPitchTheme.FontBody(10f),
-            ForeColor = NightPitchTheme.OnSurfaceMuted,
-            AutoSize = true,
-            MaximumSize = new Size(520, 0),
-            Margin = new Padding(0, 0, 0, 16)
-        });
-        var btnRezerve = new SimpleButton { Text = "Hemen Saha Rezerve Et", Size = new Size(240, 48) };
-        NightPitchTheme.StyleAccentButton(btnRezerve);
-        btnRezerve.Click += (_, _) => FormHost.ShellOf<MusteriShellForm>(this)?.Navigate("rezerve");
-        stack.Controls.Add(btnRezerve);
-        hero.Controls.Add(stack);
-
-        top.Controls.Add(hero, 0, 0);
-        top.Controls.Add(_nextCard, 1, 0);
-
-        root.Controls.Add(top, 0, 0);
-        root.Controls.Add(new Label
-        {
-            Text = "Tesis Sahaları ve Bugünkü Müsaitlik",
-            Font = NightPitchTheme.FontHeadline(14f),
-            ForeColor = NightPitchTheme.OnSurface,
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft
-        }, 0, 1);
-        root.Controls.Add(_sahaHost, 0, 2);
-        Controls.Add(root);
+        var e = UiChrome.Yazi(ad, 15f, Tema.OnSurface, kalin: true);
+        e.Padding = new Padding(6.Px(), 0, 0, 0);
+        return e;
     }
 
     private async Task YukleAsync()
     {
-        var musteriId = Oturum.AktifMusteri?.Id ?? 0;
-        var rezervasyonlar = await _rezervasyonService.MusteriyeGoreListeleAsync(musteriId);
-        var siradaki = rezervasyonlar
-            .Where(x => (x.Durum == RezervasyonDurumu.Onaylandi || x.Durum == RezervasyonDurumu.Beklemede)
-                        && x.BitisDateTime >= DateTime.Now)
-            .OrderBy(x => x.BaslangicDateTime)
-            .FirstOrDefault();
-
-        _nextCard.Controls.Clear();
-        var next = new FlowLayoutPanel
+        var tumu = await _rezervasyonService.MusteriyeGoreListeleAsync(Oturum.AktifMusteri!.Id);
+        Oturum.MusteriIsletmeId ??= tumu.FirstOrDefault()?.Saha.IsletmeId; // En son oynadığı halı saha seçili gelir
+        var maclar = tumu
+            .Where(x => x.Durum is RezervasyonDurumu.Onaylandi or RezervasyonDurumu.Beklemede && x.BitisDateTime >= DateTime.Now)
+            .OrderBy(x => x.BaslangicDateTime).ToList();
+        var siradaki = maclar.FirstOrDefault();
+        DxGrid.Bind(_grid, maclar.Select(x => new
         {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false
-        };
+            Tarih = Metin.Gun(x.Tarih), Saat = Metin.SaatAraligi(x.BaslangicSaati, x.BitisSaati), 
+            HaliSaha = x.Saha.Isletme.Ad, SahaAdi = x.Saha.Ad,
+            Kalan = x.KalanTutar, Durum = Metin.Durum(x)
+        }).ToList(), secimsiz: true, "Kalan");
+        _macBaslik.Text = siradaki is null ? "Planlanmış maçınız yok"
+            : $"{Metin.Gun(siradaki.Tarih)}, {Metin.SaatAraligi(siradaki.BaslangicSaati, siradaki.BitisSaati)}";
+        _macBilgi.Text = siradaki is null ? "Aşağıdan boş bir saat seçerek hemen rezervasyon yapabilirsiniz."
+            : $"{siradaki.Saha.Isletme.Ad}, {siradaki.Saha.Ad}\n{(siradaki.KalanTutar > 0 ? $"Tesiste ödenecek: {Metin.Para(siradaki.KalanTutar)}" : "Ödemeniz tamamlandı")}";
+        _btnSiparis.Visible = siradaki is not null;
 
-        if (siradaki is null)
-        {
-            next.Controls.Add(Muted("SIRADAKİ MAÇIN"));
-            next.Controls.Add(Title("Yaklaşan rezervasyon yok"));
-            var btn = new SimpleButton { Text = "Saha Rezerve Et", Size = new Size(160, 40) };
-            NightPitchTheme.StylePrimaryButton(btn);
-            btn.Click += (_, _) => FormHost.ShellOf<MusteriShellForm>(this)?.Navigate("rezerve");
-            next.Controls.Add(btn);
-        }
-        else
-        {
-            var kalan = siradaki.KalanTutar;
-            next.Controls.Add(Muted("SIRADAKİ MAÇIN"));
-            next.Controls.Add(Title(siradaki.Saha?.Ad ?? "Saha"));
-            next.Controls.Add(new Label
-            {
-                Text = $"{(siradaki.Tarih.Date == DateTime.Today ? "Bugün" : siradaki.Tarih.ToString("dd MMM"))} • {siradaki.BaslangicSaati:hh\\:mm} – {siradaki.BitisSaati:hh\\:mm}",
-                Font = NightPitchTheme.FontHeadline(13f),
-                ForeColor = NightPitchTheme.Accent,
-                AutoSize = true,
-                Margin = new Padding(0, 4, 0, 8)
-            });
-            next.Controls.Add(Muted(kalan > 0
-                ? $"Kalan ödeme: {kalan:N0} ₺ (Tesiste ödenebilir)"
-                : "Ödeme tamamlandı"));
-
-            var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 12, 0, 0) };
-            var btnExtra = new SimpleButton { Text = "Ekstra Sipariş Ver", Size = new Size(150, 40), Margin = new Padding(0, 0, 8, 0) };
-            NightPitchTheme.StylePrimaryButton(btnExtra);
-            btnExtra.Click += (_, _) => FormHost.ShellOf<MusteriShellForm>(this)?.Navigate("siparis");
-            var btnDetay = new SimpleButton { Text = "Maç Detayı", Size = new Size(120, 40) };
-            NightPitchTheme.StyleGhostButton(btnDetay);
-            btnDetay.Appearance.ForeColor = NightPitchTheme.OnCard;
-            btnDetay.Appearance.BackColor = NightPitchTheme.SurfaceCard;
-            btnDetay.Click += (_, _) => FormHost.ShellOf<MusteriShellForm>(this)?.Navigate("rezervasyonlarim");
-            actions.Controls.Add(btnExtra);
-            actions.Controls.Add(btnDetay);
-            next.Controls.Add(actions);
-        }
-
-        _nextCard.Controls.Add(next);
-
-        var sahalar = await _sahaService.ListeleAsync();
-        var bugun = await _rezervasyonService.ListeleAsync(DateTime.Today);
-        _sahaHost.Controls.Clear();
-        foreach (var s in sahalar)
-        {
-            var dolu = bugun
-                .Where(r => r.SahaId == s.Id && r.Durum != RezervasyonDurumu.Iptal)
-                .Select(r => r.BaslangicSaati)
-                .ToHashSet();
-            TimeSpan? sonrakiBos = null;
-            for (var h = 18; h <= 23; h++)
-            {
-                var t = new TimeSpan(h, 0, 0);
-                if (!dolu.Contains(t))
-                {
-                    sonrakiBos = t;
-                    break;
-                }
-            }
-
-            var card = new Panel
-            {
-                Size = new Size(340, 150),
-                BackColor = NightPitchTheme.SurfaceCard,
-                Margin = new Padding(0, 8, 16, 8),
-                Padding = new Padding(16)
-            };
-            var inner = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false
-            };
-            inner.Controls.Add(Title(s.Ad));
-            inner.Controls.Add(new Label
-            {
-                Text = $"{s.SaatlikUcret:N0} ₺ / saat",
-                Font = NightPitchTheme.FontLabel(11f),
-                ForeColor = NightPitchTheme.Accent,
-                AutoSize = true
-            });
-            inner.Controls.Add(Muted(string.IsNullOrWhiteSpace(s.Aciklama) ? "Halı saha" : s.Aciklama));
-            inner.Controls.Add(new Label
-            {
-                Text = sonrakiBos is null ? "Bugün dolu" : $"Sonraki Boş: {sonrakiBos:hh\\:mm}",
-                Font = NightPitchTheme.FontLabel(9f),
-                ForeColor = NightPitchTheme.Accent,
-                AutoSize = true,
-                Margin = new Padding(0, 8, 0, 0)
-            });
-            var btn = new SimpleButton { Text = "Saatleri Gör", Size = new Size(120, 36), Margin = new Padding(0, 8, 0, 0) };
-            NightPitchTheme.StylePrimaryButton(btn);
-            btn.Click += (_, _) => FormHost.ShellOf<MusteriShellForm>(this)?.Navigate("rezerve");
-            inner.Controls.Add(btn);
-            card.Controls.Add(inner);
-            _sahaHost.Controls.Add(card);
-        }
+        _haliSaha.Doldur(await _isletmeService.ListeleAsync());
+        await SahalariGosterAsync();
     }
 
-    private static Label Muted(string text) => new()
+    private async Task SahalariGosterAsync()
     {
-        Text = text,
-        Font = NightPitchTheme.FontBody(9f),
-        ForeColor = NightPitchTheme.OnCardMuted,
-        AutoSize = true,
-        MaximumSize = new Size(300, 0)
-    };
+        var doluluk = (await _analizService.TumSahalarGunlukAsync(DateTime.Today)).ToDictionary(x => x.SahaId);
+        var kartlar = (await _sahaService.ListeleAsync(isletmeId: _haliSaha.Secili?.Id ?? 0)).Select(s => (Saha: s, Kart: new Kart(s.Ad, new Rozet($"{Metin.Para(s.SaatlikUcret)} / saat", RozetTuru.Yesil)))).ToList();
+        foreach (var eski in _sahalar.Controls.Cast<Control>().ToList()) eski.Dispose();
+        if (kartlar.Count == 0) _sahalar.Controls.Add(new BosDurum(Simge.Saha, "Bu halı sahada henüz saha yok."));
+        else _sahalar.Controls.Add(UiChrome.Yan(14, kartlar.Select(x => (0, (Control)x.Kart)).ToArray()));
+        // Saatler kart yerine oturduktan sonra eklenir; önce eklenirse gereksiz kaydırma çubuğu çıkar.
+        foreach (var (saha, kart) in kartlar)
+            SaatleriEkle(kart, saha, doluluk[saha.Id].Slotlar.Where(x => x.Musait).Select(x => x.Baslangic).ToList());
+    }
 
-    private static Label Title(string text) => new()
+    private void SaatleriEkle(Kart kart, Saha saha, List<TimeSpan> bos)
     {
-        Text = text,
-        Font = NightPitchTheme.FontHeadline(16f),
-        ForeColor = NightPitchTheme.OnCard,
-        AutoSize = true
-    };
+        kart.Controls.Add(UiChrome.Yazi(saha.Aciklama ?? "", 10f, Tema.OnCardMuted, 40));
+        if (bos.Count == 0)
+        {
+            var yok = new BosDurum(Simge.Saat, "Bugün boş saat kalmadı.");
+            kart.Controls.Add(yok);
+            yok.BringToFront();
+            return;
+        }
+        var saatler = new KartDizisi(68, 96, 46, 8);
+        kart.Controls.Add(saatler);
+        saatler.BringToFront();
+        saatler.Goster(bos.Select(saat => UiChrome.Dugme(Metin.Saat(saat), DugmeTuru.Sade, () => Git("rezerve", (saha.Id, saat)))));
+    }
 }

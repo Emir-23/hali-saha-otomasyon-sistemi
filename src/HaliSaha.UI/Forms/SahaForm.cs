@@ -1,130 +1,124 @@
 using DevExpress.XtraEditors;
-using DevExpress.XtraGrid;
-using DevExpress.XtraGrid.Views.Grid;
+using HaliSaha.Business.Exceptions;
 using HaliSaha.Business.Interfaces;
 using HaliSaha.Data.Entities;
+using HaliSaha.UI.Controls;
 using HaliSaha.UI.Helpers;
 using HaliSaha.UI.Theme;
 
 namespace HaliSaha.UI.Forms;
 
-public class SahaForm : XtraForm
+/// <summary>Sahalar: solda saha kartları, sağda ekleme/düzenleme formu.</summary>
+public class SahaForm : SayfaForm
 {
     private readonly ISahaService _service;
-    private readonly GridControl _grid;
-    private readonly GridView _view;
-    private readonly TextEdit _txtAd = new() { Width = 140 };
-    private readonly SpinEdit _numUcret = new() { Width = 100 };
-    private readonly TextEdit _txtAciklama = new() { Width = 200 };
-    private int? _seciliId;
+    private readonly KartDizisi _kartlar = new(270, 480, 360, 12, enCokEsneme: 1.7f);
+    private readonly Kart _form;
+    private readonly TextEdit _txtAd = new();
+    private readonly SpinEdit _numUcret = new();
+    private readonly SaatKutusu _cmbAcilis = new(), _cmbKapanis = new();
+    private readonly MemoEdit _txtAciklama = new();
+    private readonly SimpleButton _btnKaydet, _btnDurum, _btnYeni;
+    private readonly Etiket _ipucu = UiChrome.Yazi("Kaydettiğiniz saha müşterilerin rezervasyon sayfasında hemen görünür.", 10f, Tema.OnCardMuted, 50);
+    private List<Saha> _sahalar = [];
+    private Saha? _secili;
 
     public SahaForm(ISahaService service)
     {
         _service = service;
-        Text = "Sahalar";
-        Width = 900;
-        Height = 520;
-        FormBorderStyle = FormBorderStyle.None;
-        NightPitchTheme.ApplyDarkForm(this);
-
-        (_grid, _view) = DxGrid.Olustur();
-        NightPitchTheme.StyleCardGrid(_grid, _view);
-        _numUcret.Properties.MinValue = 0;
-        _numUcret.Properties.MaxValue = 100000;
+        _numUcret.Properties.MaxValue = 100_000;
         _numUcret.Properties.IsFloatValue = true;
         _numUcret.Properties.EditMask = "n2";
+        _numUcret.Properties.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Near;
+        _cmbAcilis.Doldur(TimeSpan.Zero, TimeSpan.FromHours(23));
+        _cmbKapanis.Doldur(TimeSpan.FromHours(1), TimeSpan.FromHours(24));
+        _txtAciklama.Properties.NullValuePrompt = "Örn. 7v7, sentetik çim, aydınlatmalı";
 
-        var ust = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 70, Padding = new Padding(8) };
-        var btnKaydet = new SimpleButton { Text = "Kaydet", Width = 90 };
-        var btnYeni = new SimpleButton { Text = "Yeni Saha", Width = 90 };
-        var btnPasif = new SimpleButton { Text = "Pasif Yap", Width = 90 };
-        var btnYenile = new SimpleButton { Text = "Yenile", Width = 90 };
-        btnKaydet.Click += async (_, _) => await KaydetAsync();
-        btnYeni.Click += (_, _) => FormuTemizle();
-        btnPasif.Click += async (_, _) => await PasifAsync();
-        btnYenile.Click += async (_, _) => await YukleAsync();
+        _btnKaydet = UiChrome.Dugme("Kaydet", DugmeTuru.Ana, async () => await Calistir(KaydetAsync, _btnKaydet), Simge.Onay);
+        _btnKaydet.Height = 50.Px();
+        _btnDurum = UiChrome.Dugme("Kullanıma Kapat", DugmeTuru.Tehlike, async () => await DurumDegistirAsync());
+        _btnDurum.Height = 50.Px();
 
-        ust.Controls.AddRange([
-            new LabelControl { Text = "Ad", Padding = new Padding(0, 8, 0, 0) }, _txtAd,
-            new LabelControl { Text = "Saatlik Ücret", Padding = new Padding(0, 8, 0, 0) }, _numUcret,
-            new LabelControl { Text = "Açıklama", Padding = new Padding(0, 8, 0, 0) }, _txtAciklama,
-            btnYeni, btnKaydet, btnPasif, btnYenile
-        ]);
+        _btnYeni = UiChrome.Dugme("Yeni Saha", DugmeTuru.Sade, FormuTemizle, Simge.Arti);
+        _form = new Kart("Yeni Saha", _btnYeni).Diz(
+            UiChrome.Alan("Saha adı", _txtAd), UiChrome.Alan("Saatlik ücret (₺)", _numUcret),
+            UiChrome.Yan(12, (0, UiChrome.Alan("Açılış", _cmbAcilis)), (0, UiChrome.Alan("Kapanış", _cmbKapanis))),
+            UiChrome.Alan("Açıklama", _txtAciklama, 72),
+            UiChrome.Bosluk(6), _btnKaydet, UiChrome.Bosluk(8), _btnDurum, _ipucu); // İkisinden biri görünür; formun boyu sabit kaldığı için saha kartları oynamaz
+        Controls.Add(UiChrome.Yan(14, (0, _kartlar), (410, UiChrome.Sutun(_form))));
 
-        _view.FocusedRowChanged += (_, _) =>
-        {
-            var s = DxGrid.SeciliSatir<Saha>(_view);
-            if (s is null) return;
-            _seciliId = s.Id;
-            _txtAd.Text = s.Ad;
-            _numUcret.Value = s.SaatlikUcret;
-            _txtAciklama.Text = s.Aciklama ?? "";
-        };
+        Load += async (_, _) => await Calistir(YukleAsync);
+        FormuTemizle();
+    }
 
-        Controls.Add(_grid);
-        Controls.Add(ust);
-        Load += async (_, _) => await YukleAsync();
+    private async Task YukleAsync()
+    {
+        _sahalar = await _service.ListeleAsync(false);
+        _kartlar.Goster(_sahalar.Select(s => new SahaKarti(s, ayrintili: true, () => FormuDoldur(s))));
+    }
+
+    private void FormuDoldur(Saha s)
+    {
+        _secili = s;
+        Isaretle();
+        _form.Baslik("Sahayı Düzenle");
+        _txtAd.Text = s.Ad;
+        _numUcret.Value = s.SaatlikUcret;
+        _cmbAcilis.Saat = s.AcilisSaati;
+        _cmbKapanis.Saat = s.KapanisSaati;
+        _txtAciklama.Text = s.Aciklama ?? "";
+        _btnDurum.Text = s.Aktif ? "Kullanıma Kapat" : "Kullanıma Aç";
+        _btnDurum.Visible = _btnYeni.Visible = true;
+        _ipucu.Visible = false;
+    }
+
+    private void Isaretle()
+    {
+        foreach (var kart in _kartlar.Controls.OfType<SahaKarti>()) kart.Isaretle(kart.SahaId == _secili?.Id);
     }
 
     private void FormuTemizle()
     {
-        _seciliId = null;
-        _txtAd.Text = "";
+        _secili = null;
+        _form.Baslik("Yeni Saha");
+        _txtAd.Text = _txtAciklama.Text = "";
         _numUcret.Value = 0;
-        _txtAciklama.Text = "";
+        _cmbAcilis.Saat = TimeSpan.FromHours(9);
+        _cmbKapanis.Saat = TimeSpan.FromHours(23);
+        _btnDurum.Visible = _btnYeni.Visible = false;
+        _ipucu.Visible = true;
+        Isaretle();
         _txtAd.Focus();
     }
 
-    private async Task YukleAsync() =>
-        await UiHelpers.GuvenliCalistirAsync(async () =>
-        {
-            DxGrid.Bind(_grid, await _service.ListeleAsync(false));
-            foreach (var gizli in new[] { "Id", "Rezervasyonlar", "OlusturmaTarihi" })
-                if (_view.Columns[gizli] is { } kolon) kolon.Visible = false;
-            foreach (var (alan, baslik) in new[]
-                     {
-                         ("Aciklama", "Açıklama"), ("SaatlikUcret", "Saatlik Ücret (₺)"),
-                         ("AcilisSaati", "Açılış"), ("KapanisSaati", "Kapanış")
-                     })
-                if (_view.Columns[alan] is { } kolon) kolon.Caption = baslik;
-            _view.BestFitColumns();
-        });
-
     private async Task KaydetAsync()
     {
-        await UiHelpers.GuvenliCalistirAsync(async () =>
-        {
-            if (_seciliId is null)
-            {
-                await _service.EkleAsync(new Saha
-                {
-                    Ad = _txtAd.Text.Trim(),
-                    SaatlikUcret = _numUcret.Value,
-                    Aciklama = _txtAciklama.Text.Trim()
-                });
-            }
-            else
-            {
-                var s = await _service.GetirAsync(_seciliId.Value) ?? throw new InvalidOperationException("Saha yok.");
-                s.Ad = _txtAd.Text.Trim();
-                s.SaatlikUcret = _numUcret.Value;
-                s.Aciklama = _txtAciklama.Text.Trim();
-                await _service.GuncelleAsync(s);
-            }
-
-            _seciliId = null;
-            await YukleAsync();
-        });
+        var s = _secili is null ? new Saha() : await _service.GetirAsync(_secili.Id) ?? throw new BusinessException("Saha bulunamadı.");
+        s.Ad = _txtAd.Text.Trim();
+        s.SaatlikUcret = _numUcret.Value;
+        s.AcilisSaati = _cmbAcilis.Saat ?? s.AcilisSaati;
+        s.KapanisSaati = _cmbKapanis.Saat ?? s.KapanisSaati;
+        s.Aciklama = _txtAciklama.Text.Trim();
+        if (_secili is null) await _service.EkleAsync(s);
+        else await _service.GuncelleAsync(s);
+        await YukleAsync();
+        FormuTemizle();
+        Bildir($"{s.Ad} kaydedildi.");
     }
 
-    private async Task PasifAsync()
+    private async Task DurumDegistirAsync()
     {
-        if (_seciliId is null) return;
-        await UiHelpers.GuvenliCalistirAsync(async () =>
+        if (_secili is not { } secili) return;
+        if (secili.Aktif && !UiHelpers.Onayla($"{secili.Ad} yeni rezervasyonlara kapatılsın mı? Mevcut rezervasyonlar silinmez.", "Saha"))
+            return;
+        await Calistir(async () =>
         {
-            await _service.PasifYapAsync(_seciliId.Value);
-            _seciliId = null;
+            var s = await _service.GetirAsync(secili.Id) ?? throw new BusinessException("Saha bulunamadı.");
+            s.Aktif = !s.Aktif;
+            await _service.GuncelleAsync(s);
             await YukleAsync();
+            FormuTemizle();
+            Bildir(s.Aktif ? $"{s.Ad} kullanıma açıldı." : $"{s.Ad} kullanıma kapatıldı.");
         });
     }
 }
