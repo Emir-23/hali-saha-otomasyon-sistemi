@@ -1,5 +1,7 @@
 # Halı Saha Otomasyon Sistemi
 
+📄 **Proje raporu:** [PDF olarak aç](RAPOR.pdf) · [GitHub'da oku](RAPOR.md)
+
 Bu projeyi Nesne Tabanlı Programlama dersinin dönem projesi olarak hazırladım. Halı sahaların rezervasyon, kasa ve stok işlerini tek yerden yürüten bir Windows masaüstü programı.
 
 Halı sahalarda rezervasyonlar çoğu zaman deftere yazılıyor. Böyle olunca aynı saate iki kişi yazılabiliyor, kimin ödediği karışıyor. Program aynı sahaya aynı saatte ikinci rezervasyonu almıyor ve ödemesi eksik maçları gösteriyor.
