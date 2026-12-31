@@ -13,23 +13,6 @@ public class SatisService : ISatisService
 
     public SatisService(HaliSahaDbContext db) => _db = db;
 
-    public Task<List<Satis>> ListeleAsync(DateTime? baslangic = null, DateTime? bitis = null)
-    {
-        var q = _db.Satislar
-            .AsNoTracking()
-            .Where(x => x.Aktif)
-            .Include(x => x.Musteri)
-            .Include(x => x.Detaylar).ThenInclude(d => d.Urun)
-            .AsQueryable();
-
-        if (baslangic.HasValue)
-            q = q.Where(x => x.SatisTarihi >= baslangic.Value);
-        if (bitis.HasValue)
-            q = q.Where(x => x.SatisTarihi < bitis.Value.Date.AddDays(1));
-
-        return q.OrderByDescending(x => x.SatisTarihi).ToListAsync();
-    }
-
     public async Task<Satis> SatisYapAsync(int? musteriId, int? rezervasyonId, int? kullaniciId,
         List<(int UrunId, int Adet)> kalemler, OdemeTipi? odemeTipi)
     {
@@ -40,8 +23,16 @@ public class SatisService : ISatisService
         await using var tx = await _db.Database.BeginTransactionAsync();
         try
         {
+            // Sahip kendi halı sahasında satar; müşterinin siparişi maçının halı sahasına yazılır.
+            var isletmeId = _db.IsletmeId ?? await _db.Rezervasyonlar
+                                .Where(x => x.Id == rezervasyonId && x.MusteriId == musteriId)
+                                .Select(x => (int?)x.Saha.IsletmeId).FirstOrDefaultAsync()
+                            ?? throw new BusinessException("Siparişin hangi maç için olduğunu seçin.");
+            if (rezervasyonId is { } mac && !await _db.Rezervasyonlar.AnyAsync(x => x.Id == mac))
+                throw new BusinessException("Rezervasyon bulunamadı.");
             var satis = new Satis
             {
+                IsletmeId = isletmeId,
                 MusteriId = musteriId,
                 RezervasyonId = rezervasyonId,
                 SatisiYapanKullaniciId = kullaniciId,
@@ -57,8 +48,9 @@ public class SatisService : ISatisService
                 // Satır kilidi: eşzamanlı satışlar aynı stoğu iki kez düşemez.
                 var urun = (await _db.Urunler
                         .FromSqlInterpolated($"SELECT * FROM `Urunler` WHERE `Id` = {urunId} FOR UPDATE")
+                        .IgnoreQueryFilters()
                         .ToListAsync())
-                    .FirstOrDefault(x => x.Aktif)
+                    .FirstOrDefault(x => x.Aktif && x.IsletmeId == isletmeId)
                     ?? throw new BusinessException($"Ürün bulunamadı (Id={urunId}).");
 
                 if (urun.StokAdedi < adet)
@@ -80,6 +72,7 @@ public class SatisService : ISatisService
             {
                 satis.Odemeler.Add(new Odeme
                 {
+                    IsletmeId = isletmeId,
                     Tutar = toplam,
                     OdemeTipi = tip,
                     AlanKullaniciId = kullaniciId,

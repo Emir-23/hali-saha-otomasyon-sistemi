@@ -4,10 +4,9 @@ namespace HaliSaha.Business.Interfaces;
 
 public interface ISahaService
 {
-    Task<List<Saha>> ListeleAsync(bool sadeceAktif = true);
+    /// <param name="isletmeId">Müşterinin seçtiği halı saha. Sahip zaten yalnızca kendi sahalarını görür.</param>
+    Task<List<Saha>> ListeleAsync(bool sadeceAktif = true, int? isletmeId = null);
     Task<Saha?> GetirAsync(int id);
     Task<Saha> EkleAsync(Saha saha);
     Task GuncelleAsync(Saha saha);
-    Task PasifYapAsync(int id);
-    Task CalismaSaatleriniGuncelleAsync(TimeSpan acilis, TimeSpan kapanis);
 }

@@ -2,8 +2,11 @@ using HaliSaha.Data.Enums;
 
 namespace HaliSaha.Data.Entities;
 
-public class Odeme : BaseEntity
+public class Odeme : BaseEntity, IIsletmeKaydi
 {
+    public int IsletmeId { get; set; }
+    public Isletme Isletme { get; set; } = null!;
+
     public DateTime OdemeTarihi { get; set; } = DateTime.Now;
     public decimal Tutar { get; set; }
     public OdemeTipi OdemeTipi { get; set; } = OdemeTipi.Nakit;

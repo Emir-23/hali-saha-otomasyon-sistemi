@@ -7,40 +7,57 @@ namespace HaliSaha.Business.Pricing;
 /// </summary>
 public interface IFiyatlandirmaStratejisi
 {
-    string Ad { get; }
     decimal Hesapla(Saha saha, DateTime tarih, TimeSpan baslangic, TimeSpan bitis);
+
+    /// <summary>Fiyata eklenen zamlar, örneğin "hafta sonu +%15". Zam yoksa boştur.</summary>
+    string ZamAciklamasi(DateTime tarih, TimeSpan baslangic, TimeSpan bitis);
 }
 
+/// <summary>Ek ücret almayan halı saha: saatlik ücret çarpı süre.</summary>
 public class StandartFiyatlandirma : IFiyatlandirmaStratejisi
 {
-    public string Ad => "Standart";
+    public decimal Hesapla(Saha saha, DateTime tarih, TimeSpan baslangic, TimeSpan bitis) =>
+        Math.Round(saha.SaatlikUcret * Fiyatlandirma.Saat(baslangic, bitis), 2);
 
-    public decimal Hesapla(Saha saha, DateTime tarih, TimeSpan baslangic, TimeSpan bitis)
-    {
-        var saat = (decimal)(bitis - baslangic).TotalHours;
-        if (saat <= 0) throw new ArgumentException("Bitiş saati başlangıçtan sonra olmalıdır.");
-        return Math.Round(saha.SaatlikUcret * saat, 2);
-    }
+    public string ZamAciklamasi(DateTime tarih, TimeSpan baslangic, TimeSpan bitis) => "";
 }
 
 /// <summary>
-/// Hafta sonu ve akşam saatlerinde ek ücret.
+/// Hafta sonu maçın tamamına, akşam yalnızca 18:00'den sonraki saatlere ek ücret ekler.
 /// </summary>
 public class YogunSaatFiyatlandirma : IFiyatlandirmaStratejisi
 {
-    public string Ad => "Yoğun Saat";
+    private const decimal AksamZammi = 0.10m, HaftaSonuZammi = 0.15m;
+    public static readonly TimeSpan AksamBaslangici = TimeSpan.FromHours(18);
 
     public decimal Hesapla(Saha saha, DateTime tarih, TimeSpan baslangic, TimeSpan bitis)
     {
-        var saat = (decimal)(bitis - baslangic).TotalHours;
-        if (saat <= 0) throw new ArgumentException("Bitiş saati başlangıçtan sonra olmalıdır.");
-
-        var carpan = 1.0m;
-        if (tarih.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-            carpan += 0.15m;
-        if (baslangic.Hours >= 18)
-            carpan += 0.10m;
-
-        return Math.Round(saha.SaatlikUcret * saat * carpan, 2);
+        var saat = Fiyatlandirma.Saat(baslangic, bitis);
+        var haftaSonu = HaftaSonu(tarih) ? HaftaSonuZammi : 0;
+        return Math.Round(saha.SaatlikUcret * (saat * (1 + haftaSonu) + AksamSaati(baslangic, bitis) * AksamZammi), 2);
     }
+
+    public string ZamAciklamasi(DateTime tarih, TimeSpan baslangic, TimeSpan bitis)
+    {
+        var zamlar = new List<string>();
+        if (HaftaSonu(tarih)) zamlar.Add($"hafta sonu +%{HaftaSonuZammi * 100:0}");
+        if (AksamSaati(baslangic, bitis) > 0) zamlar.Add($"18:00 sonrası +%{AksamZammi * 100:0}");
+        return string.Join(", ", zamlar);
+    }
+
+    private static bool HaftaSonu(DateTime tarih) => tarih.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+
+    private static decimal AksamSaati(TimeSpan baslangic, TimeSpan bitis) =>
+        bitis <= AksamBaslangici ? 0 : Fiyatlandirma.Saat(baslangic > AksamBaslangici ? baslangic : AksamBaslangici, bitis);
+}
+
+public static class Fiyatlandirma
+{
+    /// <summary>Halı sahanın ayarına göre kullanılacak strateji.</summary>
+    public static IFiyatlandirmaStratejisi Icin(Isletme isletme) =>
+        isletme.YogunSaatZammi ? new YogunSaatFiyatlandirma() : new StandartFiyatlandirma();
+
+    internal static decimal Saat(TimeSpan baslangic, TimeSpan bitis) => bitis > baslangic
+        ? (decimal)(bitis - baslangic).TotalHours
+        : throw new ArgumentException("Bitiş saati başlangıçtan sonra olmalıdır.");
 }

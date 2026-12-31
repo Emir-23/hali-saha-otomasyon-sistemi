@@ -1,0 +1,6 @@
+<Project>
+  <!-- VS Code'un C# Dev Kit eklentisi, terminaldeki derlemeye .NET 10 isteyen kendi görevini ekler; .NET 9 SDK ile derleme MSB4062 hatası verir. -->
+  <PropertyGroup>
+    <EnableProjectDataOnBuild>false</EnableProjectDataOnBuild>
+  </PropertyGroup>
+</Project>

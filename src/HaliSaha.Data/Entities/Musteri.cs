@@ -19,11 +19,11 @@ public class Musteri : BaseEntity
 
     public string? Email { get; set; }
     public string? TakimAdi { get; set; }
-    public string? Notlar { get; set; }
     public string? SifreHash { get; set; }
     public bool SmsHatirlatma { get; set; } = true;
     public bool BosSahaBildirim { get; set; } = true;
 
+    public ICollection<IsletmeMusteri> Isletmeler { get; set; } = new List<IsletmeMusteri>();
     public ICollection<Rezervasyon> Rezervasyonlar { get; set; } = new List<Rezervasyon>();
     public ICollection<Satis> Satislar { get; set; } = new List<Satis>();
 }

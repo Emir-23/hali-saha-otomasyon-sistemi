@@ -14,9 +14,16 @@ public class RezervasyonService : IRezervasyonService
 
     public RezervasyonService(HaliSahaDbContext db) => _db = db;
 
-    public Task<List<Rezervasyon>> ListeleAsync(DateTime? tarih = null, int? sahaId = null)
-    {
-        var q = _db.Rezervasyonlar
+    public Task<List<Rezervasyon>> ListeleAsync(DateTime tarih) => AralikListeleAsync(tarih, tarih);
+
+    public Task<List<Rezervasyon>> AralikListeleAsync(DateTime baslangic, DateTime bitis) =>
+        Sirali(Detayli().Where(x => x.Tarih.Date >= baslangic.Date && x.Tarih.Date <= bitis.Date));
+
+    private static Task<List<Rezervasyon>> Sirali(IQueryable<Rezervasyon> q) =>
+        q.OrderBy(x => x.Tarih).ThenBy(x => x.BaslangicSaati).ThenBy(x => x.Id).ToListAsync();
+
+    private IQueryable<Rezervasyon> Detayli() =>
+        _db.Rezervasyonlar
             .AsNoTracking()
             .Include(x => x.Saha)
             .Include(x => x.Musteri)
@@ -24,18 +31,10 @@ public class RezervasyonService : IRezervasyonService
             .Include(x => x.Satislar).ThenInclude(s => s.Odemeler)
             .AsSplitQuery();
 
-        if (tarih.HasValue)
-            q = q.Where(x => x.Tarih.Date == tarih.Value.Date);
-        if (sahaId.HasValue)
-            q = q.Where(x => x.SahaId == sahaId.Value);
-
-        return q.OrderBy(x => x.Tarih).ThenBy(x => x.BaslangicSaati).ThenBy(x => x.Id).ToListAsync();
-    }
-
     public Task<List<Rezervasyon>> MusteriyeGoreListeleAsync(int musteriId) =>
         _db.Rezervasyonlar
             .AsNoTracking()
-            .Include(x => x.Saha)
+            .Include(x => x.Saha).ThenInclude(s => s.Isletme)
             .Include(x => x.Musteri)
             .Include(x => x.Odemeler)
             .Include(x => x.Satislar).ThenInclude(s => s.Odemeler)
@@ -47,18 +46,12 @@ public class RezervasyonService : IRezervasyonService
             .ThenByDescending(x => x.Id)
             .ToListAsync();
 
-    public Task<Rezervasyon?> GetirAsync(int id) =>
-        _db.Rezervasyonlar
-            .Include(x => x.Saha)
-            .Include(x => x.Musteri)
-            .FirstOrDefaultAsync(x => x.Id == id);
-
-    public async Task<Rezervasyon> OlusturAsync(Rezervasyon rezervasyon, bool yogunSaatFiyati = false)
+    public async Task<Rezervasyon> OlusturAsync(Rezervasyon rezervasyon)
     {
         if (rezervasyon.BitisSaati <= rezervasyon.BaslangicSaati)
             throw new BusinessException("Bitiş saati başlangıçtan sonra olmalıdır.");
 
-        // Personel, başlamış ama bitmemiş saate kayıt açabilir (kapıdan gelen müşteri). Portal açamaz.
+        // Halı saha sahibi, başlamış ama bitmemiş saate kayıt açabilir (kapıdan gelen müşteri). Portal açamaz.
         var portal = rezervasyon.OlusturanKullaniciId is null;
         var sinir = portal ? rezervasyon.BaslangicDateTime : rezervasyon.BitisDateTime;
         if (sinir <= DateTime.Now)
@@ -70,49 +63,51 @@ public class RezervasyonService : IRezervasyonService
         // Saha satırı kilitlenir: aynı sahaya eşzamanlı kayıtlar sıraya girer, çakışma kontrolü güvenilir olur.
         var saha = (await _db.Sahalar
                 .FromSqlInterpolated($"SELECT * FROM `Sahalar` WHERE `Id` = {rezervasyon.SahaId} FOR UPDATE")
+                .IgnoreQueryFilters() // Süzgeç sorguyu sarmalar, satır kilidini bozar; işletme aşağıda denetlenir
                 .ToListAsync())
-            .FirstOrDefault(x => x.Aktif)
+            .FirstOrDefault(x => x.Aktif && (_db.IsletmeId is null || x.IsletmeId == _db.IsletmeId))
             ?? throw new BusinessException("Saha bulunamadı.");
+        var isletme = await _db.Isletmeler.AsNoTracking().FirstOrDefaultAsync(x => x.Id == saha.IsletmeId && x.Aktif)
+            ?? throw new BusinessException("Bu halı saha şu anda rezervasyon almıyor.");
 
         if (rezervasyon.BaslangicSaati < saha.AcilisSaati || rezervasyon.BitisSaati > saha.KapanisSaati)
             throw new BusinessException($"Saha çalışma saatleri: {saha.AcilisSaati:hh\\:mm} - {saha.KapanisSaati:hh\\:mm}");
 
-        if (await CakismaVarMiAsync(rezervasyon.SahaId, rezervasyon.Tarih, rezervasyon.BaslangicSaati, rezervasyon.BitisSaati))
-            throw new BusinessException("Seçilen saatte bu saha için çakışan rezervasyon var.");
+        if (await CakismaVarMiAsync(rezervasyon))
+            throw new BusinessException("Bu saha seçilen saatte dolu. Başka bir saat seçin.");
 
-        IFiyatlandirmaStratejisi strateji = yogunSaatFiyati
-            ? new YogunSaatFiyatlandirma()
-            : new StandartFiyatlandirma();
-
+        IFiyatlandirmaStratejisi strateji = Fiyatlandirma.Icin(isletme);
         rezervasyon.Tutar = strateji.Hesapla(saha, rezervasyon.Tarih, rezervasyon.BaslangicSaati, rezervasyon.BitisSaati);
         rezervasyon.Durum = RezervasyonDurumu.Onaylandi;
 
         _db.Rezervasyonlar.Add(rezervasyon);
         await _db.SaveChangesAsync();
+        // Müşteri bu halı sahada ilk kez oynuyorsa sahibinin müşteri listesine girer.
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT IGNORE INTO `IsletmeMusterileri` (`IsletmeId`, `MusteriId`) VALUES ({saha.IsletmeId}, {rezervasyon.MusteriId})");
         await tx.CommitAsync();
         return rezervasyon;
     }
 
-    public async Task DurumGuncelleAsync(int id, RezervasyonDurumu durum)
+    public async Task IptalEtAsync(int id)
     {
         _db.ChangeTracker.Clear();
         await using var tx = await _db.Database.BeginTransactionAsync();
         var r = await _db.Rezervasyonlar
+            .Include(x => x.Odemeler)
             .Include(x => x.Satislar).ThenInclude(s => s.Odemeler)
             .Include(x => x.Satislar).ThenInclude(s => s.Detaylar).ThenInclude(d => d.Urun)
             .AsSplitQuery()
             .FirstOrDefaultAsync(x => x.Id == id)
             ?? throw new BusinessException("Rezervasyon bulunamadı.");
 
-        if (r.Durum == durum) return;
-        if (r.Durum == RezervasyonDurumu.Iptal)
-            throw new BusinessException("İptal edilmiş rezervasyonun durumu değiştirilemez. Yeni rezervasyon oluşturun.");
-        if (r.Durum == RezervasyonDurumu.Tamamlandi)
-            throw new BusinessException("Tamamlanmış rezervasyonun durumu değiştirilemez.");
+        if (r.Durum == RezervasyonDurumu.Iptal) return;
+        // Ödenmemiş geçmiş maç iptal edilebilir: müşteri gelmemiş olabilir.
+        if (r.Oynandi && r.KalanTutar <= 0)
+            throw new BusinessException("Oynanmış ve ödemesi alınmış maç iptal edilemez.");
 
-        r.Durum = durum;
-        if (durum == RezervasyonDurumu.Iptal)
-            OdenmemisSiparisleriGeriAl(r);
+        r.Durum = RezervasyonDurumu.Iptal;
+        OdenmemisSiparisleriGeriAl(r);
 
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -125,19 +120,16 @@ public class RezervasyonService : IRezervasyonService
             ?? throw new BusinessException("Rezervasyon bulunamadı.");
         if (r.BaslangicDateTime <= DateTime.Now)
             throw new BusinessException("Başlamış veya geçmiş rezervasyon iptal edilemez.");
-        await DurumGuncelleAsync(id, RezervasyonDurumu.Iptal);
+        await IptalEtAsync(id);
     }
 
-    public async Task<bool> CakismaVarMiAsync(int sahaId, DateTime tarih, TimeSpan baslangic, TimeSpan bitis, int? haricId = null)
-    {
-        return await _db.Rezervasyonlar.AnyAsync(x =>
-            x.SahaId == sahaId &&
-            x.Tarih.Date == tarih.Date &&
+    private Task<bool> CakismaVarMiAsync(Rezervasyon yeni) =>
+        _db.Rezervasyonlar.AnyAsync(x =>
+            x.SahaId == yeni.SahaId &&
+            x.Tarih.Date == yeni.Tarih.Date &&
             x.Durum != RezervasyonDurumu.Iptal &&
-            (!haricId.HasValue || x.Id != haricId.Value) &&
-            baslangic < x.BitisSaati &&
-            bitis > x.BaslangicSaati);
-    }
+            yeni.BaslangicSaati < x.BitisSaati &&
+            yeni.BitisSaati > x.BaslangicSaati);
 
     private static void OdenmemisSiparisleriGeriAl(Rezervasyon r)
     {

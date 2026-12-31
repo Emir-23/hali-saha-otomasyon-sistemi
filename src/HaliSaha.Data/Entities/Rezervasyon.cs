@@ -31,4 +31,7 @@ public class Rezervasyon : BaseEntity
 
     public DateTime BaslangicDateTime => Tarih.Date + BaslangicSaati;
     public DateTime BitisDateTime => Tarih.Date + BitisSaati;
+
+    /// <summary>Saati geçen maç oynanmış sayılır; ayrıca işaretlenmez.</summary>
+    public bool Oynandi => Durum != RezervasyonDurumu.Iptal && BitisDateTime <= DateTime.Now;
 }

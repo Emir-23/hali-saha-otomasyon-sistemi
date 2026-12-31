@@ -1,7 +1,10 @@
 namespace HaliSaha.Data.Entities;
 
-public class Urun : BaseEntity
+public class Urun : BaseEntity, IIsletmeKaydi
 {
+    public int IsletmeId { get; set; }
+    public Isletme Isletme { get; set; } = null!;
+
     public string Ad { get; set; } = string.Empty;
     public string? Kategori { get; set; }
     public decimal BirimFiyat { get; set; }

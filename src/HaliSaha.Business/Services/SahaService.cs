@@ -12,10 +12,10 @@ public class SahaService : ISahaService
 
     public SahaService(HaliSahaDbContext db) => _db = db;
 
-    public Task<List<Saha>> ListeleAsync(bool sadeceAktif = true) =>
+    public Task<List<Saha>> ListeleAsync(bool sadeceAktif = true, int? isletmeId = null) =>
         _db.Sahalar
             .AsNoTracking()
-            .Where(x => !sadeceAktif || x.Aktif)
+            .Where(x => (!sadeceAktif || (x.Aktif && x.Isletme.Aktif)) && (isletmeId == null || x.IsletmeId == isletmeId))
             .OrderBy(x => x.Ad)
             .ToListAsync();
 
@@ -32,27 +32,17 @@ public class SahaService : ISahaService
 
     public async Task GuncelleAsync(Saha saha)
     {
-        Validate(saha);
-        _db.Sahalar.Update(saha);
-        await _db.SaveChangesAsync();
-    }
-
-    public async Task PasifYapAsync(int id)
-    {
-        var saha = await GetirAsync(id) ?? throw new BusinessException("Saha bulunamadı.");
-        saha.Aktif = false;
-        await _db.SaveChangesAsync();
-    }
-
-    public async Task CalismaSaatleriniGuncelleAsync(TimeSpan acilis, TimeSpan kapanis)
-    {
-        var sahalar = await _db.Sahalar.Where(x => x.Aktif).ToListAsync();
-        foreach (var saha in sahalar)
+        try
         {
-            saha.AcilisSaati = acilis;
-            saha.KapanisSaati = kapanis;
             Validate(saha);
         }
+        catch (BusinessException)
+        {
+            _db.ChangeTracker.Clear(); // Reddedilen değişiklik sonraki kayıtta yazılmasın
+            throw;
+        }
+
+        _db.Sahalar.Update(saha);
         await _db.SaveChangesAsync();
     }
 

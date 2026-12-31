@@ -4,6 +4,5 @@ public enum RezervasyonDurumu
 {
     Beklemede = 0,
     Onaylandi = 1,
-    Iptal = 2,
-    Tamamlandi = 3
+    Iptal = 2
 }

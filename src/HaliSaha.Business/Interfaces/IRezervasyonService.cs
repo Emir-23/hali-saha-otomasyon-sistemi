@@ -1,16 +1,18 @@
 using HaliSaha.Data.Entities;
-using HaliSaha.Data.Enums;
 
 namespace HaliSaha.Business.Interfaces;
 
 public interface IRezervasyonService
 {
-    Task<List<Rezervasyon>> ListeleAsync(DateTime? tarih = null, int? sahaId = null);
+    /// <summary>Müşterinin bugünden başlayarak rezervasyon yapabildiği gün sayısı.</summary>
+    const int MusteriGunSayisi = 7;
+
+    Task<List<Rezervasyon>> ListeleAsync(DateTime tarih);
+    Task<List<Rezervasyon>> AralikListeleAsync(DateTime baslangic, DateTime bitis);
     Task<List<Rezervasyon>> MusteriyeGoreListeleAsync(int musteriId);
-    Task<Rezervasyon?> GetirAsync(int id);
-    Task<Rezervasyon> OlusturAsync(Rezervasyon rezervasyon, bool yogunSaatFiyati = false);
-    Task DurumGuncelleAsync(int id, RezervasyonDurumu durum);
+    /// <summary>Tutar, halı sahanın fiyat ayarına göre burada hesaplanır.</summary>
+    Task<Rezervasyon> OlusturAsync(Rezervasyon rezervasyon);
+    Task IptalEtAsync(int id);
     /// <summary>Müşterinin kendi, henüz başlamamış rezervasyonunu iptal etmesi.</summary>
     Task MusteriIptalEtAsync(int id, int musteriId);
-    Task<bool> CakismaVarMiAsync(int sahaId, DateTime tarih, TimeSpan baslangic, TimeSpan bitis, int? haricId = null);
 }

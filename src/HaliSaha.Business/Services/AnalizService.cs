@@ -1,4 +1,3 @@
-using System.Text;
 using HaliSaha.Business.Interfaces;
 using HaliSaha.Business.Models;
 using HaliSaha.Data.Context;
@@ -11,13 +10,8 @@ namespace HaliSaha.Business.Services;
 public class AnalizService : IAnalizService
 {
     private readonly HaliSahaDbContext _db;
-    private readonly IGeminiAiService _gemini;
 
-    public AnalizService(HaliSahaDbContext db, IGeminiAiService gemini)
-    {
-        _db = db;
-        _gemini = gemini;
-    }
+    public AnalizService(HaliSahaDbContext db) => _db = db;
 
     public async Task<SahaDolulukOzeti> GunlukDolulukAsync(int sahaId, DateTime tarih)
     {
@@ -28,7 +22,6 @@ public class AnalizService : IAnalizService
 
     private Task<List<Rezervasyon>> AktifRezervasyonlarAsync(DateTime baslangic, DateTime bitis) =>
         _db.Rezervasyonlar.AsNoTracking()
-            .Include(x => x.Musteri)
             .Where(x => x.Tarih.Date >= baslangic.Date && x.Tarih.Date <= bitis.Date &&
                         x.Durum != RezervasyonDurumu.Iptal)
             .ToListAsync();
@@ -37,38 +30,25 @@ public class AnalizService : IAnalizService
     {
         var rezervasyonlar = tumu.Where(x => x.SahaId == saha.Id && x.Tarih.Date == tarih.Date).ToList();
 
-        var ozet = new SahaDolulukOzeti
-        {
-            SahaId = saha.Id,
-            SahaAdi = saha.Ad,
-            Tarih = tarih.Date
-        };
+        var ozet = new SahaDolulukOzeti { SahaId = saha.Id, SahaAdi = saha.Ad };
 
         for (var saat = saha.AcilisSaati; saat < saha.KapanisSaati; saat = saat.Add(TimeSpan.FromHours(1)))
         {
             var bitis = saat.Add(TimeSpan.FromHours(1));
             if (bitis > saha.KapanisSaati) bitis = saha.KapanisSaati;
 
-            var bulunan = rezervasyonlar.FirstOrDefault(r =>
-                saat < r.BitisSaati && bitis > r.BaslangicSaati);
-
             var slot = new SaatSlotu
             {
                 Baslangic = saat,
                 Bitis = bitis,
-                Dolu = bulunan is not null,
-                Gecti = tarih.Date + saat <= DateTime.Now,
-                MusteriAdi = bulunan?.Musteri?.AdSoyad
+                Dolu = rezervasyonlar.Any(r => saat < r.BitisSaati && bitis > r.BaslangicSaati),
+                Gecti = tarih.Date + saat <= DateTime.Now
             };
 
             ozet.Slotlar.Add(slot);
             ozet.ToplamSlot++;
             if (slot.Dolu) ozet.DoluSlot++;
-            else
-            {
-                ozet.BosSlot++;
-                ozet.BosSaatler.Add($"{saat:hh\\:mm}-{bitis:hh\\:mm}");
-            }
+            else ozet.BosSlot++;
         }
 
         return ozet;
@@ -88,7 +68,6 @@ public class AnalizService : IAnalizService
 
         var rezervasyonlar = await _db.Rezervasyonlar
             .AsNoTracking()
-            .Include(x => x.Musteri)
             .Where(x => x.Tarih.Date >= baslangic && x.Tarih.Date <= bitis)
             .ToListAsync();
 
@@ -122,10 +101,6 @@ public class AnalizService : IAnalizService
             temsil.ToplamSlot = gunlukler.Sum(x => x.ToplamSlot);
             temsil.DoluSlot = gunlukler.Sum(x => x.DoluSlot);
             temsil.BosSlot = gunlukler.Sum(x => x.BosSlot);
-            temsil.BosSaatler = gunlukler
-                .SelectMany(x => x.BosSaatler.Select(s => $"{x.Tarih:dd.MM} {s}"))
-                .Take(20)
-                .ToList();
             ozet.SahaOzetleri.Add(temsil);
         }
 
@@ -140,9 +115,6 @@ public class AnalizService : IAnalizService
             })
             .ToList();
 
-        ozet.EnDoluSaatler = saatler.Where(x => x.Adet > 0)
-            .OrderByDescending(x => x.Adet).ThenBy(x => x.Saat).Take(3)
-            .Select(x => $"{x.Saat:hh\\:mm} ({x.Adet} rezervasyon)").ToList();
         ozet.EnBosSaatler = saatler
             .OrderBy(x => x.Adet).ThenBy(x => x.Saat).Take(3)
             .Select(x => $"{x.Saat:hh\\:mm} ({x.Adet} rezervasyon)").ToList();
@@ -166,103 +138,5 @@ public class AnalizService : IAnalizService
             .ToListAsync();
 
         return ozet;
-    }
-
-    public async Task<AiAnalizSonucu> GeminiIleAnalizAsync(DateTime baslangic, DateTime bitis, string? ekstraSoru = null)
-    {
-        var ham = await DonemOzetiAsync(baslangic, bitis);
-        var veriMetni = OzetiMetneCevir(ham);
-
-        var sistem = """
-            Sen bir halı saha işletmesi analistisin. Sana yapılandırılmış işletme verisi verilecek.
-            Görevlerin:
-            1) Boş saatleri ve düşük doluluklu sahaları net şekilde işaretle
-            2) Kampanya / fiyat / saat önerileri ver
-            3) Ürün satış ve stok risklerini yorumla
-            4) Kısa, uygulanabilir, Türkçe madde madde yaz
-            Uydurma sayı üretme; yalnızca verilen veriye dayan.
-            """;
-
-        var kullanici = new StringBuilder();
-        kullanici.AppendLine("Aşağıdaki dönem verisini analiz et:");
-        kullanici.AppendLine(veriMetni);
-        if (!string.IsNullOrWhiteSpace(ekstraSoru))
-        {
-            kullanici.AppendLine();
-            kullanici.AppendLine("Ek soru / odak:");
-            kullanici.AppendLine(ekstraSoru);
-        }
-
-        string aiMetin;
-        if (_gemini.YapilandirilmisMi)
-        {
-            aiMetin = await _gemini.AnalizUretAsync(sistem, kullanici.ToString());
-        }
-        else
-        {
-            aiMetin = YerelYedekAnaliz(ham);
-        }
-
-        return new AiAnalizSonucu
-        {
-            Baslik = $"{baslangic:dd.MM.yyyy} – {bitis:dd.MM.yyyy} İşletme Analizi",
-            AnalizMetni = aiMetin,
-            Oneriler = OneriCikar(aiMetin),
-            HamVeri = ham
-        };
-    }
-
-    private static string OzetiMetneCevir(DonemAnalizOzeti o)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"Dönem: {o.Baslangic:dd.MM.yyyy} - {o.Bitis:dd.MM.yyyy}");
-        sb.AppendLine($"Toplam rezervasyon: {o.ToplamRezervasyon}, İptal: {o.IptalSayisi}");
-        sb.AppendLine($"Rezervasyon geliri: {o.RezervasyonGeliri:C}, Ürün satışı: {o.UrunSatisGeliri:C}, Toplam: {o.ToplamGelir:C}");
-        sb.AppendLine("Saha dolulukları:");
-        foreach (var s in o.SahaOzetleri)
-        {
-            sb.AppendLine($"- {s.SahaAdi}: %{s.DolulukYuzdesi} dolu ({s.DoluSlot}/{s.ToplamSlot}), boş örnekleri: {string.Join(", ", s.BosSaatler.Take(8))}");
-        }
-
-        sb.AppendLine("En dolu saatler: " + string.Join(", ", o.EnDoluSaatler));
-        sb.AppendLine("En boş / düşük saatler: " + string.Join(", ", o.EnBosSaatler));
-        sb.AppendLine("Çok satan ürünler:");
-        foreach (var u in o.CokSatanUrunler)
-            sb.AppendLine($"- {u.UrunAdi}: {u.Adet} adet, {u.Ciro:C}");
-        sb.AppendLine("Kritik stok: " + (o.KritikStokUrunleri.Count == 0 ? "yok" : string.Join(", ", o.KritikStokUrunleri)));
-        return sb.ToString();
-    }
-
-    private static string YerelYedekAnaliz(DonemAnalizOzeti o)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("(Gemini API anahtarı yok — yerel kural tabanlı analiz)");
-        sb.AppendLine();
-        sb.AppendLine($"Dönem cirosu: {o.ToplamGelir:C2} (saha: {o.RezervasyonGeliri:C2}, ürün: {o.UrunSatisGeliri:C2}).");
-        foreach (var s in o.SahaOzetleri.OrderBy(x => x.DolulukYuzdesi))
-        {
-            sb.AppendLine($"• {s.SahaAdi} doluluk %{s.DolulukYuzdesi}. Boş slot sayısı: {s.BosSlot}.");
-            if (s.DolulukYuzdesi < 40)
-                sb.AppendLine($"  → Düşük doluluk: öğleden önce veya hafta içi için indirim/kampanya düşünülebilir.");
-        }
-
-        if (o.EnBosSaatler.Count > 0)
-            sb.AppendLine("Düşük talep saatleri: " + string.Join(", ", o.EnBosSaatler));
-        if (o.KritikStokUrunleri.Count > 0)
-            sb.AppendLine("Stok uyarısı: " + string.Join(", ", o.KritikStokUrunleri));
-        else
-            sb.AppendLine("Kritik stok ürünü yok.");
-
-        return sb.ToString();
-    }
-
-    private static List<string> OneriCikar(string metin)
-    {
-        return metin.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(x => x.StartsWith("-") || x.StartsWith("•") || x.StartsWith("*") || x.Contains('→'))
-            .Select(x => x.TrimStart('-', '•', '*', ' ').Trim())
-            .Where(x => x.Length > 8)
-            .Take(8)
-            .ToList();
     }
 }

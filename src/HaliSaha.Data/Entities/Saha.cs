@@ -1,7 +1,10 @@
 namespace HaliSaha.Data.Entities;
 
-public class Saha : BaseEntity
+public class Saha : BaseEntity, IIsletmeKaydi
 {
+    public int IsletmeId { get; set; }
+    public Isletme Isletme { get; set; } = null!;
+
     public string Ad { get; set; } = string.Empty;
     public string? Aciklama { get; set; }
     public decimal SaatlikUcret { get; set; }

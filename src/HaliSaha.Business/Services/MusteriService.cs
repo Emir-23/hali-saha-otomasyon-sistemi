@@ -1,10 +1,13 @@
 using System.Text.RegularExpressions;
 using HaliSaha.Business.Exceptions;
 using HaliSaha.Business.Interfaces;
+using HaliSaha.Business.Models;
 using HaliSaha.Data.Context;
 using HaliSaha.Data.Entities;
+using HaliSaha.Data.Enums;
 using HaliSaha.Data.Security;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
 
 namespace HaliSaha.Business.Services;
 
@@ -15,26 +18,19 @@ public class MusteriService : IMusteriService
 
     public MusteriService(HaliSahaDbContext db) => _db = db;
 
-    public async Task<List<Musteri>> ListeleAsync(string? arama = null)
-    {
-        var q = _db.Musteriler.AsNoTracking().Where(x => x.Aktif);
-        if (!string.IsNullOrWhiteSpace(arama))
-        {
-            arama = arama.Trim();
-            var rakam = NormalizeTelefon(arama);
-            // Kayıtlı telefonlar boşluklu olabilir; rakamlar boşluksuz karşılaştırılır.
-            q = rakam.Length >= 3
-                ? q.Where(x => x.AdSoyad.Contains(arama) || x.Telefon.Replace(" ", "").Contains(rakam))
-                : q.Where(x => x.AdSoyad.Contains(arama) || x.Telefon.Contains(arama));
-        }
+    public Task<List<Musteri>> ListeleAsync() =>
+        Gorunen().AsNoTracking().Where(x => x.Aktif).OrderBy(x => x.AdSoyad).ToListAsync();
 
-        return await q.OrderBy(x => x.AdSoyad).ToListAsync();
+    public Task<Musteri?> GetirAsync(int id) => Gorunen().FirstOrDefaultAsync(x => x.Id == id);
+
+    /// <summary>Sahibin oturumunda yalnızca o halı sahanın müşterileri; bağ kaydındaki not da birlikte gelir.</summary>
+    private IQueryable<Musteri> Gorunen()
+    {
+        var q = _db.Musteriler.Include(x => x.Isletmeler);
+        return _db.IsletmeId is { } isletmeId ? q.Where(x => x.Isletmeler.Any(b => b.IsletmeId == isletmeId)) : q;
     }
 
-    public Task<Musteri?> GetirAsync(int id) =>
-        _db.Musteriler.FirstOrDefaultAsync(x => x.Id == id);
-
-    public async Task<Musteri?> TelefonlaGetirAsync(string telefon)
+    private async Task<Musteri?> TelefonlaGetirAsync(string telefon)
     {
         var norm = NormalizeTelefon(telefon);
         if (norm.Length != TelefonUzunlugu) return null;
@@ -68,8 +64,7 @@ public class MusteriService : IMusteriService
         if (string.IsNullOrWhiteSpace(adSoyad))
             throw new BusinessException("Ad soyad zorunludur.");
         TelefonDogrula(telefon);
-        if (string.IsNullOrWhiteSpace(sifre) || sifre.Length < 6)
-            throw new BusinessException("Şifre en az 6 karakter olmalıdır.");
+        AuthService.SifreDogrula(sifre);
 
         takimAdi = string.IsNullOrWhiteSpace(takimAdi) ? null : takimAdi.Trim();
         var mevcut = await TelefonlaGetirAsync(telefon);
@@ -78,13 +73,13 @@ public class MusteriService : IMusteriService
             if (!string.IsNullOrEmpty(mevcut.SifreHash))
                 throw new BusinessException("Bu telefon numarası ile zaten bir hesap var.");
 
-            // Tezgâhta kaydedilmiş müşteri: ad eşleşirse mevcut kaydına şifre tanımlanır.
+            // Telefonla yer ayırtmış müşteri: ad eşleşirse mevcut kaydına şifre tanımlanır.
             if (!string.Equals(mevcut.AdSoyad.Trim(), adSoyad.Trim(), StringComparison.CurrentCultureIgnoreCase))
-                throw new BusinessException("Bu numara tesiste farklı bir adla kayıtlı. Lütfen personele başvurun.");
+                throw new BusinessException("Bu numara bir halı sahada farklı bir adla kayıtlı. Lütfen halı sahaya başvurun.");
 
             mevcut.SifreHash = SifreHasher.Hashle(sifre);
             mevcut.TakimAdi ??= takimAdi;
-            await _db.SaveChangesAsync();
+            await KaydetAsync();
             return mevcut;
         }
 
@@ -96,29 +91,112 @@ public class MusteriService : IMusteriService
             SifreHash = SifreHasher.Hashle(sifre)
         };
         _db.Musteriler.Add(musteri);
-        await _db.SaveChangesAsync();
+        await KaydetAsync();
         return musteri;
     }
 
-    public async Task<Musteri> EkleAsync(Musteri musteri)
+    public async Task<Musteri> ArayanMusteriAsync(string adSoyad, string telefon)
     {
-        await DogrulaAsync(musteri);
+        if (string.IsNullOrWhiteSpace(adSoyad)) throw new BusinessException("Ad soyad zorunludur.");
+        TelefonDogrula(telefon);
+        if (await TelefonlaGetirAsync(telefon) is { } kayitli) return kayitli;
+
+        var musteri = new Musteri { AdSoyad = adSoyad.Trim(), Telefon = FormatTelefon(telefon) };
         _db.Musteriler.Add(musteri);
-        await _db.SaveChangesAsync();
+        await KaydetAsync();
         return musteri;
     }
 
     public async Task GuncelleAsync(Musteri musteri)
     {
-        await DogrulaAsync(musteri);
+        try
+        {
+            await DogrulaAsync(musteri);
+        }
+        catch (BusinessException)
+        {
+            _db.ChangeTracker.Clear(); // Reddedilen değişiklik sonraki kayıtta yazılmasın
+            throw;
+        }
+
         _db.Musteriler.Update(musteri);
+        await KaydetAsync();
+    }
+
+    /// <summary>İki kişi aynı anda aynı numarayı kaydederse ikincisini veritabanındaki benzersiz indeks durdurur.</summary>
+    private async Task KaydetAsync()
+    {
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry })
+        {
+            _db.ChangeTracker.Clear();
+            throw new BusinessException("Bu telefon numarası zaten kayıtlı.");
+        }
+    }
+
+    public async Task NotKaydetAsync(int musteriId, string? not)
+    {
+        var bag = await _db.IsletmeMusterileri.FirstOrDefaultAsync(x => x.MusteriId == musteriId && x.IsletmeId == _db.IsletmeId)
+                  ?? throw new BusinessException("Müşteri bulunamadı.");
+        bag.Notlar = string.IsNullOrWhiteSpace(not) ? null : not.Trim();
         await _db.SaveChangesAsync();
     }
 
-    public async Task PasifYapAsync(int id)
+    public async Task ListedenCikarAsync(int id)
     {
+        if (_db.IsletmeId is not { } isletmeId) throw new BusinessException("Bu işlemi yalnızca halı saha sahibi yapabilir.");
         var musteri = await GetirAsync(id) ?? throw new BusinessException("Müşteri bulunamadı.");
-        musteri.Aktif = false;
+        await YaklasanMacKontrolAsync(id);
+        // Kendi hesabı olmayan ve başka halı sahada kaydı bulunmayan müşteri pasif olur, numarası boşa çıkar.
+        if (musteri.SifreHash is null &&
+            !await _db.IsletmeMusterileri.IgnoreQueryFilters().AnyAsync(x => x.MusteriId == id && x.IsletmeId != isletmeId))
+            musteri.Aktif = false;
+        _db.IsletmeMusterileri.Remove(musteri.Isletmeler.Single(x => x.IsletmeId == isletmeId));
+        await _db.SaveChangesAsync();
+    }
+
+    /// <summary>Sahibin oturumunda kendi halı sahasındaki, süper adminde bütün halı sahalardaki maçlara bakılır.</summary>
+    private async Task YaklasanMacKontrolAsync(int musteriId)
+    {
+        var (bugun, saat) = (DateTime.Today, DateTime.Now.TimeOfDay);
+        if (await _db.Rezervasyonlar.AnyAsync(x => x.MusteriId == musteriId && x.Durum != RezervasyonDurumu.Iptal
+                && (x.Tarih > bugun || (x.Tarih == bugun && x.BitisSaati > saat))))
+            throw new BusinessException("Müşterinin yaklaşan rezervasyonu var. Önce rezervasyonun iptal edilmesi gerekir.");
+    }
+
+    public Task<List<MusteriOzeti>> HesaplarAsync()
+    {
+        _db.SuperAdminGerekli();
+        return _db.Musteriler.AsNoTracking()
+            .OrderBy(x => x.AdSoyad)
+            .Select(x => new MusteriOzeti
+            {
+                Id = x.Id, AdSoyad = x.AdSoyad, Telefon = x.Telefon, TakimAdi = x.TakimAdi,
+                Aktif = x.Aktif, KayitTarihi = x.OlusturmaTarihi,
+                HaliSahalar = x.Isletmeler.OrderBy(b => b.Isletme.Ad).Select(b => b.Isletme.Ad).ToList(),
+                MacSayisi = x.Rezervasyonlar.Count(r => r.Durum != RezervasyonDurumu.Iptal)
+            })
+            .ToListAsync();
+    }
+
+    public async Task HesapDurumuAsync(int id, bool aktif)
+    {
+        _db.SuperAdminGerekli();
+        var musteri = await GetirAsync(id) ?? throw new BusinessException("Müşteri bulunamadı.");
+        if (!aktif) await YaklasanMacKontrolAsync(id);
+        musteri.Aktif = aktif;
+        await KaydetAsync(); // Numara bu arada başka hesaba verildiyse açılamaz
+    }
+
+    public async Task SifreBelirleAsync(int id, string sifre)
+    {
+        _db.SuperAdminGerekli();
+        var musteri = await GetirAsync(id) ?? throw new BusinessException("Müşteri bulunamadı.");
+        AuthService.SifreDogrula(sifre);
+        musteri.SifreHash = SifreHasher.Hashle(sifre);
         await _db.SaveChangesAsync();
     }
 
@@ -152,6 +230,8 @@ public class MusteriService : IMusteriService
         if (string.IsNullOrWhiteSpace(musteri.AdSoyad))
             throw new BusinessException("Ad soyad zorunludur.");
         TelefonDogrula(musteri.Telefon);
+        if (_db.IsletmeId is not null && musteri.SifreHash is not null)
+            throw new BusinessException("Müşterinin kendi hesabı var. Bilgilerini yalnızca kendisi değiştirebilir.");
 
         var norm = NormalizeTelefon(musteri.Telefon);
         var digerleri = await _db.Musteriler.AsNoTracking()

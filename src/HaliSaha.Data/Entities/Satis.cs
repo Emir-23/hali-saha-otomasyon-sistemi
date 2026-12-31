@@ -1,7 +1,10 @@
 namespace HaliSaha.Data.Entities;
 
-public class Satis : BaseEntity
+public class Satis : BaseEntity, IIsletmeKaydi
 {
+    public int IsletmeId { get; set; }
+    public Isletme Isletme { get; set; } = null!;
+
     public DateTime SatisTarihi { get; set; } = DateTime.Now;
     public decimal ToplamTutar { get; set; }
 

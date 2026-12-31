@@ -40,9 +40,11 @@ public class KasaService : IKasaService
         await using var tx = await _db.Database.BeginTransactionAsync();
         await _db.Rezervasyonlar
             .FromSqlInterpolated($"SELECT * FROM `Rezervasyonlar` WHERE `Id` = {rezervasyonId} FOR UPDATE")
+            .IgnoreQueryFilters()
             .ToListAsync();
 
         var rezervasyon = await _db.Rezervasyonlar
+            .Include(x => x.Saha)
             .Include(x => x.Odemeler)
             .Include(x => x.Satislar).ThenInclude(s => s.Odemeler)
             .AsSplitQuery()
@@ -60,6 +62,7 @@ public class KasaService : IKasaService
 
         Odeme Yaz(decimal pay, string varsayilanAciklama) => new()
         {
+            IsletmeId = rezervasyon.Saha.IsletmeId,
             Tutar = pay,
             OdemeTipi = tip,
             AlanKullaniciId = kullaniciId,
@@ -101,6 +104,7 @@ public class KasaService : IKasaService
 
         var odeme = new Odeme
         {
+            IsletmeId = _db.IsletmeId ?? throw new BusinessException("Kasa hareketini yalnızca halı saha sahibi kaydedebilir."),
             Tutar = kasaCikisi ? -Math.Abs(tutar) : Math.Abs(tutar),
             OdemeTipi = tip,
             AlanKullaniciId = kullaniciId,
@@ -110,25 +114,5 @@ public class KasaService : IKasaService
         _db.Odemeler.Add(odeme);
         await _db.SaveChangesAsync();
         return odeme;
-    }
-
-    public async Task<KasaOzeti> GunlukOzetAsync(DateTime tarih)
-    {
-        var odemeler = await _db.Odemeler
-            .Where(x => x.OdemeTarihi.Date == tarih.Date && x.Aktif)
-            .ToListAsync();
-
-        var girisler = odemeler.Where(x => x.Tutar > 0).ToList();
-        return new KasaOzeti
-        {
-            Tarih = tarih.Date,
-            IslemAdedi = odemeler.Count,
-            ToplamTahsilat = girisler.Sum(x => x.Tutar),
-            Nakit = girisler.Where(x => x.OdemeTipi == OdemeTipi.Nakit).Sum(x => x.Tutar),
-            Kart = girisler.Where(x => x.OdemeTipi == OdemeTipi.Kart).Sum(x => x.Tutar),
-            Havale = girisler.Where(x => x.OdemeTipi == OdemeTipi.Havale).Sum(x => x.Tutar),
-            RezervasyonGeliri = girisler.Where(x => x.RezervasyonId != null).Sum(x => x.Tutar),
-            UrunSatisGeliri = girisler.Where(x => x.SatisId != null).Sum(x => x.Tutar)
-        };
     }
 }

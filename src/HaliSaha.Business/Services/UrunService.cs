@@ -12,10 +12,10 @@ public class UrunService : IUrunService
 
     public UrunService(HaliSahaDbContext db) => _db = db;
 
-    public Task<List<Urun>> ListeleAsync(bool sadeceAktif = true) =>
+    public Task<List<Urun>> ListeleAsync(bool sadeceAktif = true, int? isletmeId = null) =>
         _db.Urunler
             .AsNoTracking()
-            .Where(x => !sadeceAktif || x.Aktif)
+            .Where(x => (!sadeceAktif || x.Aktif) && (isletmeId == null || x.IsletmeId == isletmeId))
             .OrderBy(x => x.Ad)
             .ToListAsync();
 
@@ -32,15 +32,17 @@ public class UrunService : IUrunService
 
     public async Task GuncelleAsync(Urun urun)
     {
-        Validate(urun);
-        _db.Urunler.Update(urun);
-        await _db.SaveChangesAsync();
-    }
+        try
+        {
+            Validate(urun);
+        }
+        catch (BusinessException)
+        {
+            _db.ChangeTracker.Clear(); // Reddedilen değişiklik sonraki kayıtta yazılmasın
+            throw;
+        }
 
-    public async Task PasifYapAsync(int id)
-    {
-        var urun = await GetirAsync(id) ?? throw new BusinessException("Ürün bulunamadı.");
-        urun.Aktif = false;
+        _db.Urunler.Update(urun);
         await _db.SaveChangesAsync();
     }
 
